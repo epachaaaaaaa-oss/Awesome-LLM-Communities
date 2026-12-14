@@ -8,6 +8,13 @@ A list of communities (mostly subreddits) discussing topics related to large lan
 
 *Image: A sloth walking a dog past GPT Avenue. Generation: DALL·E*
 
+## Personal free-AI catalog
+
+This repository also hosts a personal catalog of free AI tools, updated automatically every day:
+
+- 📄 [FREE-AI.md](FREE-AI.md) — бесплатные чаты, бесплатные API и открытые модели (на русском)
+- 🌐 Live site: https://free-ai-catalog.vercel.app
+
 ## Contents
 
 - [General LLM & AI Subreddits](#general-llm--ai-subreddits)

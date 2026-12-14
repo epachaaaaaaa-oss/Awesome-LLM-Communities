@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бесплатные ИИ — каталог</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--green:#3fb950;--border:#30363d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{position:sticky;top:0;background:rgba(13,17,23,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);z-index:10}
+.bar{max-width:920px;margin:0 auto;padding:14px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.bar h1{font-size:19px;margin:0;flex:1;min-width:220px}
+.bar h1 a{color:var(--text);text-decoration:none}
+#q{flex:1;min-width:200px;max-width:340px;padding:9px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:15px;outline:none}
+#q:focus{border-color:var(--accent)}
+main{max-width:920px;margin:0 auto;padding:18px 16px 60px}
+.updated{color:var(--muted);font-size:13px;margin:2px 0 18px}
+h2{font-size:21px;margin:34px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+h2.auto{color:var(--green)}
+h3{font-size:16px;color:var(--accent);margin:20px 0 6px}
+ul{margin:8px 0;padding-left:22px}
+li{margin:7px 0}
+li.auto-item{border-left:2px solid var(--green);padding-left:10px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code{background:var(--card);border:1px solid var(--border);border-radius:5px;padding:1px 5px;font-size:13px}
+blockquote{margin:10px 0;padding:8px 14px;border-left:3px solid var(--accent);background:var(--card);border-radius:0 8px 8px 0;color:var(--muted)}
+p{margin:8px 0}
+b{color:#fff}
+footer{max-width:920px;margin:0 auto;padding:20px 16px;color:var(--muted);font-size:13px;border-top:1px solid var(--border)}
+</style>
+</head>
+<body>
+<header><div class="bar">
+<h1><a href="https://github.com/epachaaaaaaa-oss/Awesome-LLM-Communities">🤖 Бесплатные ИИ</a></h1>
+<input id="q" type="search" placeholder="Поиск: groq, gemini, free api…" autocomplete="off">
+</div></header>
+<main>
+<div class="updated">Обновлено: 2026-12-14 11:44 UTC · источник: <a href="https://github.com/epachaaaaaaa-oss/Awesome-LLM-Communities/blob/main/FREE-AI.md">FREE-AI.md</a></div>
+<p>Личный список общедоступных ИИ: бесплатные чаты, бесплатные API и открытые модели.</p>
+<p>Проверено вручную: <b>декабрь 2026</b>. Новые «боевые» находки добавляются <b>автоматически раз в сутки</b> (раздел в самом низу).</p>
+<p><b>Смотреть удобнее на сайте:</b> https://free-ai-catalog.vercel.app</p>
+<h2 id="бесплатные-чаты">💬 Бесплатные чаты</h2>
+<h3>Без регистрации — открыл и пользуйся</h3>
+<ul>
+<li><b>Duck.ai</b> (DuckDuckGo) — <a href="https://duck.ai" target="_blank" rel="noopener">duck.ai</a> — несколько моделей на выбор (GPT-6 Luna, Claude Haiku 5.5, Mistral Small 4, gpt-oss-120b, Gemma 4 31B), полная анонимность, данные не идут на обучение; дневной лимит не публикуется</li>
+<li><b>ChatGPT</b> — <a href="https://chatgpt.com" target="_blank" rel="noopener">chatgpt.com</a> — GPT-6 Luna, текст безлимит, можно без аккаунта (один чат за раз). С аккаунтом: история, 3 загрузки файлов в день, картинки, режим Think</li>
+<li><b>Google Gemini</b> — <a href="https://gemini.google.com" target="_blank" rel="noopener">gemini.google.com</a> — авто-выбор модели (Gemini 4 Hydrogen или лёгкая), лимиты обновляются каждые 5 часов; часть функций без аккаунта, с аккаунтом — история, картинки, Deep Research</li>
+<li><b>Microsoft Copilot</b> — <a href="https://copilot.microsoft.com" target="_blank" rel="noopener">copilot.microsoft.com</a> — можно без аккаунта, веб-поиск с источниками, генерация картинок; лимиты не публикуются</li>
+<li><b>Perplexity</b> — <a href="https://www.perplexity.ai" target="_blank" rel="noopener">perplexity.ai</a> — базовый поиск с цитатами безлимит и без аккаунта; с аккаунтом 3 Pro-поиска в день</li>
+<li><b>Proton Lumo</b> — <a href="https://lumo.proton.me" target="_blank" rel="noopener">lumo.proton.me</a> — гостевой чат без email, приватность без логов</li>
+<li><b>Brave Leo</b> — встроенный в <a href="https://brave.com" target="_blank" rel="noopener">браузер Brave</a> — без аккаунта, модели меняются (Mixtral, Claude, Llama)</li>
+</ul>
+<h3>Бесплатно с аккаунтом</h3>
+<ul>
+<li><b>Claude</b> — <a href="https://claude.ai" target="_blank" rel="noopener">claude.ai</a> — Sonnet 5.5, roughly 15–40 сообщений на 5 часов, веб-поиск, Artifacts, память, голос</li>
+<li><b>DeepSeek</b> — <a href="https://chat.deepseek.com" target="_blank" rel="noopener">chat.deepseek.com</a> — V4.1 Flash, вообще без пейвола и публичного лимита; данные хранятся в КНР (можно отключить дообучение)</li>
+<li><b>Grok</b> — <a href="https://grok.com" target="_blank" rel="noopener">grok.com</a> — бесплатный быстрый режим, живой поиск по X и вебу; Expert/Heavy только платно</li>
+<li><b>Kimi</b> — <a href="https://www.kimi.com" target="_blank" rel="noopener">kimi.com</a> — дневная квота, сильна в длинных документах и research</li>
+<li><b>Le Chat (Mistral)</b> — <a href="https://chat.mistral.ai" target="_blank" rel="noopener">chat.mistral.ai</a> — бесплатный режим по умолчанию, лимиты низкие</li>
+<li><b>Qwen Chat</b> — <a href="https://chat.qwen.ai" target="_blank" rel="noopener">chat.qwen.ai</a> — бесплатный чат от Alibaba, есть режим thinking</li>
+<li><b>HuggingChat</b> — <a href="https://huggingface.co/chat" target="_blank" rel="noopener">huggingface.co/chat</a> — открытые модели; нужен аккаунт Hugging Face</li>
+<li><b>Meta AI</b> — <a href="https://www.meta.ai" target="_blank" rel="noopener">meta.ai</a> — нужен аккаунт Meta</li>
+</ul>
+<h2 id="бесплатные-api">🔌 Бесплатные API</h2>
+<h3>Постоянный бесплатный tier, карта не нужна</h3>
+<ul>
+<li><b>Google Gemini API</b> — <a href="https://aistudio.google.com" target="_blank" rel="noopener">AI Studio</a> — Gemini 4 Hydrogen, 3.8/3.6 Flash, Flash-Lite, TTS/распознавание речи; лимиты видны в AI Studio; доступно в ЕС/Швейцарии/Великобритании</li>
+<li><b>Groq</b> — <a href="https://console.groq.com" target="_blank" rel="noopener">console.groq.com</a> — <code>api.groq.com/openai/v1</code>: gpt-oss-120b, gpt-oss-20b, qwen3.8-27b, whisper; 30 запросов/мин, 1000/день, 200k токенов/день; очень быстрый инференс</li>
+<li><b>OpenRouter</b> — <a href="https://openrouter.ai" target="_blank" rel="noopener">openrouter.ai</a> — 25+ моделей с суффиксом <code>:free</code>; 20 запросов/мин, 50/день (1000/день после покупки кредитов на $10); карта не нужна; иногда 429 из-за перегрузки провайдеров</li>
+<li><b>Cloudflare Workers AI</b> — <a href="https://developers.cloudflare.com/workers-ai/" target="_blank" rel="noopener">документация</a> — 10 000 Neurons в день, 300 запросов/мин; Llama 3.3 70B, gpt-oss-120b, Qwen3, Kimi K2.5 и другие</li>
+<li><b>Mistral API</b> — <a href="https://console.mistral.ai" target="_blank" rel="noopener">console.mistral.ai</a> — бесплатный tier на модели Mistral; лимиты в консоли; есть переключатель «не обучать на данных»</li>
+<li><b>Z.ai (GLM)</b> — <a href="https://open.bigmodel.cn" target="_blank" rel="noopener">open.bigmodel.cn</a> — GLM-4.7-Flash, GLM-4.5-Flash, GLM-4.6V-Flash бесплатно; лимиты в консоли</li>
+<li><b>Cohere</b> — <a href="https://dashboard.cohere.com" target="_blank" rel="noopener">dashboard.cohere.com</a> — trial-ключи: 1000 вызовов в месяц, модели Command</li>
+<li><b>Alibaba Model Studio (Qwen)</b> — <a href="https://www.alibabacloud.com/en/model-studio" target="_blank" rel="noopener">Model Studio</a> — 1 млн токенов на модель для новых пользователей, действует 90 дней (регион Singapore)</li>
+<li><b>Inpherio</b> — <a href="https://inpherio.co.uk" target="_blank" rel="noopener">inpherio.co.uk</a> — маркетплейс независимых хостов, 17 моделей <code>:free</code>, до 100 вызовов в день, нужен только email</li>
+</ul>
+<h3>Пробные (с картой или мелким шрифтом)</h3>
+<ul>
+<li><b>Cerebras</b> — $5 кредитов на 30 дней после привязки карты; 5 запросов/мин, 1 млн токенов/день (gpt-oss-120b, qwen-3.8-27b)</li>
+<li><b>Anthropic API</b> — небольшие бесплатные кредиты новым организациям (Evaluation tier)</li>
+</ul>
+<h2 id="открытые-модели-open-weights">🧠 Открытые модели (open weights)</h2>
+<p>Можно скачать и запускать самому — или подключать через бесплатные API выше.</p>
+<ul>
+<li><b>DeepSeek V4.1 Flash</b> — 552B (16B активных), лицензия MIT, контекст 1M — лучшее соотношение качество/цена на декабрь 2026; есть ещё V4 Pro (1.6T, MIT)</li>
+<li><b>Qwen3.8-27B</b> — плотная 27B, топ среди средних размеров; <b>Qwen4-35B-A3B</b> (Apache 2.0, декабрь 2026); максимум линейки — Qwen3.8-2.4T-A95B</li>
+<li><b>Gemma 4 31B</b> — от Google, сильная средняя модель</li>
+<li><b>gpt-oss-120b / 20b</b> — открытые веса от OpenAI, часто бесплатно раздаются через Groq/OpenRouter</li>
+<li><b>GLM-5.3</b> — Z.ai, 753B, контекст 1M</li>
+<li><b>Kimi K3.1 Pro</b> — Moonshot AI, 2.8T (104B активных), лицензия modified MIT</li>
+<li><b>Ling 3.2 Flash</b> — InclusionAI, MIT, 560B (25B активных)</li>
+<li><b>Mistral Small 4 / Mistral Large 4</b> — открытые веса (для коммерческого хостинга нужна лицензия)</li>
+<li><b>Nemotron 3.5 Super VL</b> — NVIDIA, 120B, лицензия OpenMDW</li>
+<li><b>Llama 4 Scout</b> — Meta, 109B (17B активных)</li>
+<li><b>Muse Spark Open</b> — Meta, 816B (42B активных), октябрь 2026</li>
+<li><b>Amazon Ergo</b> (1.1T), <b>Tencent Hy4</b> (770B), <b>MiMo-V2.6-Pro</b> (Xiaomi, MIT)</li>
+</ul>
+<p>Где брать: <a href="https://huggingface.co/models?pipeline_tag=text-generation&amp;sort=trending" target="_blank" rel="noopener">Hugging Face</a>. Большие модели (&gt;200B) дома не запустить — для них используйте бесплатные API из раздела выше.</p>
+<h2 id="как-работает-автообновление">🤖 Как работает автообновление</h2>
+<p>Каждый день в 06:37 UTC GitHub Actions запускает скрипт <code>scripts/update_free_ai.py</code>, который:</p>
+<p>1. <b>Собирает</b> новые находки из публичных источников: Reddit (r/LocalLLaMA, r/ChatGPT, r/ClaudeAI), Hacker News, GitHub (в т.ч. подборку <a href="https://github.com/mnfst/awesome-free-llm-apis" target="_blank" rel="noopener">awesome-free-llm-apis</a>)</p>
+<p>2. <b>Фильтрует</b>: в заголовке должно быть «бесплатно / open source / free tier» и упоминание ИИ-темы; мусор (giveaway, airdrop и т.п.) отсекается</p>
+<p>3. <b>Пропускает только «боевые»</b>: Reddit ≥ 150 очков, Hacker News ≥ 80, GitHub ≥ 250 звёзд — то, что реально обсуждают</p>
+<p>4. <b>Убирает дубликаты</b> — уже существующие в этом файле не добавляются повторно</p>
+<p>5. <b>Добавляет</b> новые пункты в раздел ниже и перегенерирует сайт</p>
+<p>Пороги и источники меняются в одном файле: <code>scripts/update_free_ai.py</code>.</p>
+<h2 id="автоновые-находки" class="auto">🤖 Автоновые находки</h2>
+<ul>
+<li class="auto-item"><b>ShaikhWarsi/free-ai-tools — Curated list of free and low cost AI tools, LLM APIs, IDEs, agents, and infrastructure for building real AI apps</b> — <a href="https://github.com/ShaikhWarsi/free-ai-tools" target="_blank" rel="noopener">открыть</a> · <a href="https://github.com/ShaikhWarsi/free-ai-tools" target="_blank" rel="noopener">источник</a>, 1146 очков · 2026-12-14</li>
+</ul>
+<ul>
+<li class="auto-item"><b>unclecode/crawl4ai — Official Crawl4AI Cloud: a hosted web scraping, extraction, and search API for AI agents. Free API key, 1,000 credits a</b> — <a href="https://github.com/unclecode/crawl4ai" target="_blank" rel="noopener">открыть</a> · <a href="https://github.com/unclecode/crawl4ai" target="_blank" rel="noopener">источник</a>, 88983 очков · 2026-12-14</li>
+<li class="auto-item"><b>Arthur-Ficial/apfel — The free AI already on your Mac. CLI tool, OpenAI-compatible server, and interactive chat — all on-device via Apple In</b> — <a href="https://github.com/Arthur-Ficial/apfel" target="_blank" rel="noopener">открыть</a> · <a href="https://github.com/Arthur-Ficial/apfel" target="_blank" rel="noopener">источник</a>, 6661 очков · 2026-12-14</li>
+<li class="auto-item"><b>Natively-AI-assistant/natively-cluely-ai-assistant — Natively: AI meeting assistant, interview copilot and note taker.  Free with your own A</b> — <a href="https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant" target="_blank" rel="noopener">открыть</a> · <a href="https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant" target="_blank" rel="noopener">источник</a>, 3524 очков · 2026-12-14</li>
+<li class="auto-item"><b>zebbern/no-cost-ai — 80+ free AI services for chat, image, video, voice &amp; APIs (may sometimes include access to lead gen ai models for free)</b> — <a href="https://github.com/zebbern/no-cost-ai" target="_blank" rel="noopener">открыть</a> · <a href="https://github.com/zebbern/no-cost-ai" target="_blank" rel="noopener">источник</a>, 2487 очков · 2026-12-14</li>
+<li class="auto-item"><b>nejib1/Free-LLM — 82 free LLM API providers &amp; 470+ free models — free AI API keys with rate limits &amp; no-card options, verified daily. Gemini</b> — <a href="https://github.com/nejib1/Free-LLM" target="_blank" rel="noopener">открыть</a> · <a href="https://github.com/nejib1/Free-LLM" target="_blank" rel="noopener">источник</a>, 1328 очков · 2026-12-14</li>
+</ul>
+</main>
+<footer>Личный каталог. Обновляется ботом раз в сутки. Пороги фильтра: <code>scripts/update_free_ai.py</code>.</footer>
+<script>
+const q=document.getElementById('q');
+q.addEventListener('input',()=>{const v=q.value.trim().toLowerCase();
+document.querySelectorAll('li').forEach(li=>{
+li.style.display=(!v||li.textContent.toLowerCase().includes(v))?'':'none';});});
+</script>
+</body>
+</html>
