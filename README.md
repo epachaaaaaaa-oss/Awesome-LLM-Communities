@@ -12,8 +12,7 @@ A list of communities (mostly subreddits) discussing topics related to large lan
 
 This repository also hosts a personal catalog of free AI tools, updated automatically every day:
 
-- 📄 [FREE-AI.md](FREE-AI.md) — бесплатные чаты, бесплатные API и открытые модели (на русском)
-- 🌐 Live site: https://free-ai-catalog.vercel.app
+- 📄 [FREE-AI.md](FREE-AI.md) — бесплатные чаты, бесплатные API и открытые модели (на русском, обновляется ботом ежедневно)
 
 ## Contents
 
