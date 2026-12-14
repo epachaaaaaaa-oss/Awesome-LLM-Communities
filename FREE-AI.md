@@ -82,11 +82,7 @@
 
 ## 🤖 Автоновые находки
 
-- **China’s open-weights AI strategy is winning** — [открыть](https://werd.io/american-ai-is-locked-down-and-proprietary-its-losing/) · [источник](https://news.ycombinator.com/item?id=48979269), 1243 очков · 2026-12-14
 - **Inkling: Our Open-Weights Model** — [открыть](https://thinkingmachines.ai/news/introducing-inkling/) · [источник](https://news.ycombinator.com/item?id=48924912), 1227 очков · 2026-12-14
-- **Startup founders urge U.S. government not to shut off Chinese open weight AI** — [открыть](https://www.politico.com/news/2026/07/22/startup-founders-urge-trump-not-to-shut-off-chinese-open-weight-ai-01008992) · [источник](https://news.ycombinator.com/item?id=49023016), 1069 очков · 2026-12-14
-- **US govt and frontier AI labs plotting to kill off open-weight AI models?** — [открыть](https://twitter.com/franzbruckhoff/status/2130839147124519241) · [источник](https://news.ycombinator.com/item?id=50847856), 982 очков · 2026-12-14
-- **GLM-5.2 is the new leading open weights model on Artificial Analysis** — [открыть](https://artificialanalysis.ai/articles/glm-5-2-is-the-new-leading-open-weights-model-on-the-artificial-analysis-intelligence-index) · [источник](https://news.ycombinator.com/item?id=48567759), 916 очков · 2026-12-14
 
 - **ShaikhWarsi/free-ai-tools — Curated list of free and low cost AI tools, LLM APIs, IDEs, agents, and infrastructure for building real AI apps** — [открыть](https://github.com/ShaikhWarsi/free-ai-tools) · [источник](https://github.com/ShaikhWarsi/free-ai-tools), 1146 очков · 2026-12-14
 
