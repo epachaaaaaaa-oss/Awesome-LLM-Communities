@@ -45,6 +45,12 @@ TOPIC = re.compile(
     re.I,
 )
 BLOCK = re.compile(r"\b(giveaway|airdrop|nsfw|porn|casino|shitcoin)\b", re.I)
+# новости и мнения — не «предложения»: статьи про ИИ в список не попадают
+BLOCK_NEWS = re.compile(
+    r"\b(winning|wins|urges?|plotting|kill|shut (?:off|down)|opinion|debate"
+    r"|controvers\w*|the future|strategy|is the new|leaderboard|ranking)\b",
+    re.I,
+)
 
 
 # ---------------------------------------------------------------- helpers
@@ -240,7 +246,7 @@ def is_duplicate(cand: dict, urls: set[str], names: set[str]) -> bool:
 
 def passes(cand: dict) -> bool:
     blob = f"{cand['title']} {cand['blurb']}"
-    if BLOCK.search(blob):
+    if BLOCK.search(blob) or BLOCK_NEWS.search(blob):
         return False
     if cand["kind"] == "curated":
         return True  # подборка уже отфильтрована людьми
