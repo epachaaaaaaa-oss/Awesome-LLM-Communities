@@ -1,183 +1,171 @@
-# Awesome GPT Communities [![Awesome](https://awesome.re/badge.svg)](https://awesome.re)
+# Awesome LLM Communities [![Awesome](https://awesome.re/badge.svg)](https://awesome.re)
 
-[![View on GitHub](https://img.shields.io/badge/View%20on-GitHub-181717?logo=github&logoColor=white)](https://github.com/danielrosehill/Awesome-LLM-Communities)
+[![View on GitHub](https://img.shields.io/badge/View%20on-GitHub-181717?logo=github&logoColor=white)](https://github.com/epachaaaaaaa-oss/Awesome-LLM-Communities)
 
-A list of communities (mostly subreddits) discussing topics related to generative pretrained transformer models (GPTs) and (to a lesser extent) large language models and generative AI more generally.
+A list of communities (mostly subreddits) discussing topics related to large language models (LLMs) — ChatGPT, Claude, Gemini and others — and generative AI more generally.
 
 ![A sloth walking a dog on GPT Avenue](/images/banner.webp)
 
-*Image: A sloth walking a dog past GPT Avenue. Generation: DALLE*
+*Image: A sloth walking a dog past GPT Avenue. Generation: DALL·E*
 
 ## Contents
 
-- [Awesome GPT Communities ](#awesome-gpt-communities-)
-  - [Contents](#contents)
-  - [Subreddits](#subreddits)
-    - [General GPT-Related Subreddits](#general-gpt-related-subreddits)
-    - [Prompting Subreddits](#prompting-subreddits)
-      - [Smaller Prompting Subs](#smaller-prompting-subs)
-    - [Jailbreaking GPTs](#jailbreaking-gpts)
-  - [ChatGPT-Specific](#chatgpt-specific)
-    - [ChatGPT, By Use-Case](#chatgpt-by-use-case)
-    - [Custom GPTs On ChatGPT, GPT Store](#custom-gpts-on-chatgpt-gpt-store)
-    - [ChatGPT + \[Another LLM\]](#chatgpt--another-llm)
-    - [Non-English Subreddits](#non-english-subreddits)
-    - [NSFW GPT Subs](#nsfw-gpt-subs)
-    - [Claude](#claude)
-    - [Google Gemini](#google-gemini)
-    - [Model-Specific Communities](#model-specific-communities)
-    - [Image Generation GPTs](#image-generation-gpts)
-      - [Major LLMs](#major-llms)
-      - [Smaller Projects](#smaller-projects)
-    - [Self-Hosted \& Offline GPT Discussion](#self-hosted--offline-gpt-discussion)
-    - [Subs For Smaller GPT Projects](#subs-for-smaller-gpt-projects)
-    - [Open-Source GPT Projects](#open-source-gpt-projects)
-    - [Smaller Subs (General GPT Interest)](#smaller-subs-general-gpt-interest)
-    - [Subreddits In Private Mode](#subreddits-in-private-mode)
-  - [Author](#author)
-  - [Licensing](#licensing)
+- [General LLM & AI Subreddits](#general-llm--ai-subreddits)
+- [Prompting](#prompting)
+  - [Smaller Prompting Subs](#smaller-prompting-subs)
+- [Jailbreaking LLMs](#jailbreaking-llms)
+- [ChatGPT](#chatgpt)
+  - [ChatGPT by Use-Case](#chatgpt-by-use-case)
+  - [Custom GPTs & the GPT Store](#custom-gpts--the-gpt-store)
+  - [ChatGPT + Another LLM](#chatgpt--another-llm)
+- [Claude](#claude)
+- [Google Gemini](#google-gemini)
+- [Model-Specific Communities](#model-specific-communities)
+- [Image Generation](#image-generation)
+  - [Major Platforms](#major-platforms)
+  - [Smaller Projects](#smaller-projects)
+- [Self-Hosted, Offline & Open-Source](#self-hosted-offline--open-source)
+- [Non-English Subreddits](#non-english-subreddits)
+- [NSFW Subreddits](#nsfw-subreddits)
+- [Smaller & Niche Subs](#smaller--niche-subs)
+- [Subreddits in Private Mode](#subreddits-in-private-mode)
+- [Contributing](#contributing)
+- [Author](#author)
+- [License](#license)
 
-## Subreddits
+## General LLM & AI Subreddits
 
-### General GPT-Related Subreddits
+*Communities discussing LLMs and AI in general (rather than a specific implementation or model)*
 
-*Subreddits discussing GPT generally (rather than a specific implementation or model)*
+- [r/GPT](https://www.reddit.com/r/GPT/) — Open to all GPT-related discussions
+- [r/LanguageTechnology](https://www.reddit.com/r/LanguageTechnology/) — Subreddit dedicated to discussing natural language processing (NLP)
+- [r/GPT_Share](https://www.reddit.com/r/GPT_Share/) — Subreddit for sharing GPTs
+- [r/weirdGPT](https://www.reddit.com/r/weirdGPT/) — "A place to share weird and creative OpenAI ChatGPT / GPT-3 generations and code"
+- [r/MachineLearning](https://www.reddit.com/r/MachineLearning/) — Broader discussions on machine learning, often involving GPT models
+- [r/ArtificialIntelligence](https://www.reddit.com/r/ArtificialIntelligence/) — General AI discussions with a significant focus on GPT models
+- [r/AI](https://www.reddit.com/r/AI/) — Discussions on AI advancements, with frequent mentions of GPT models
+- [r/ComputationalLinguistics](https://www.reddit.com/r/ComputationalLinguistics/) — Discusses GPTs within the context of computational linguistics
+- [r/learnmachinelearning](https://www.reddit.com/r/learnmachinelearning/) — A learning-focused subreddit that often discusses GPT models
+- [r/AskAI](https://www.reddit.com/r/AskAI/) — A place to ask questions about AI and get answers
 
-- [r/GPT](https://www.reddit.com/r/GPT/) Open to all GPT related discussions
-- [r/LanguageTechnology](https://www.reddit.com/r/LanguageTechnology/) Subredit dedicated to discussing natural language processing (NLP)
-- [r/GPT_Share](https://www.reddit.com/r/GPT_Share/) Subreddit for sharing GPTs
-- [r/weirdGPT](https://www.reddit.com/r/weirdGPT/) "A place to share weird and creative OpenAI ChatGPT / GPT-3 generations and code"
+## Prompting
 
-### Prompting Subreddits
+*Communities focused on prompting LLMs, including — but not only — ChatGPT*
 
-*Subreddits focused on prompting GPTs, including, but not only, ChatGPT*
+- [r/aipromptprogramming](https://www.reddit.com/r/aipromptprogramming/) — "This group focuses on using AI tools like ChatGPT, OpenAI API, and other automated code generators for AI programming & prompt engineering"
+- [r/ChatGPTPromptGenius](https://www.reddit.com/r/ChatGPTPromptGenius/) — "Welcome to r/ChatGPTPromptGenius, the subreddit where you can find and share the best AI prompts!"
+- [r/ChatGPT_Prompts](https://www.reddit.com/r/ChatGPT_Prompts/) — "A place for you to share your best prompts and ask questions about how your prompts can be improved"
 
-- [r/aipromptengineering](https://www.reddit.com/r/aipromptprogramming/) "This group focuses on using AI tools like ChatGPT, OpenAI API, and other automated code generators for Ai programming & prompt engineering"
-- [r/ChatGPTPromptGenius](https://www.reddit.com/r/ChatGPTPromptGenius/) "Welcome to r/ChatGPTPromptGenius, the subreddit where you can find and share the best AI prompts!"
-- [r/ChatGPT_Prompts](https://www.reddit.com/r/ChatGPT_Prompts/) "A place for you to share your best prompts and ask questions about how your prompts can be improved"
+### Smaller Prompting Subs
 
-#### Smaller Prompting Subs
+- [r/gpt_prompts](https://www.reddit.com/r/gpt_prompts/) — A subreddit where users can share information about ChatGPT, OpenAI and the best ChatGPT prompts for various use cases
 
-- [r/gpt_prompts](https://www.reddit.com/r/gpt_prompts/) /r/gpt_prompts/ is a subreddit where users can share information about ChatGPT, OpenAI and the best ChatGPT prompts for various use cases. 
+## Jailbreaking LLMs
 
-### Jailbreaking GPTs
+*Communities discussing jailbreaking LLMs and specific models. The inclusion of this category is not an endorsement of jailbreaking!*
 
-*Subreddits discussing jailbreaking GPTs and specific models. The inclusion of this category is not an endorsement of jailbreaking!*
+- [r/ChatGPTJailbreak](https://www.reddit.com/r/ChatGPTJailbreak/) — "The sub devoted to jailbreaking LLMs"
+- [r/GPT_jailbreaks](https://www.reddit.com/r/GPT_jailbreaks/) — Subreddit for discussing jailbreaks for GPTs
 
-- [r/ChatGPTJailbreak](https://www.reddit.com/r/ChatGPTJailbreak/) "The sub devoted to jailbreaking LLMs."
-- [/r/GPT_jailbreaks](https://www.reddit.com/r/GPT_jailbreaks/) Subreddit for discussing jailbreaks for GPTs
+## ChatGPT
 
-## ChatGPT-Specific
+*Communities focusing specifically on ChatGPT*
 
-*Subreddits focusing specifically on ChatGPT*
+- [r/ChatGPT](https://www.reddit.com/r/ChatGPT/) — Large, popular subreddit for discussing ChatGPT. Not affiliated with or operated by OpenAI
+- [r/ChatGPTPro](https://www.reddit.com/r/ChatGPTPro/) — Useful subreddit for discussing professional applications for ChatGPT
+- [r/ChatGPT_Ideas_](https://www.reddit.com/r/ChatGPT_Ideas_/) — ChatGPT community to share ideas, tips and tricks
+- [r/ChatGPTDAN](https://www.reddit.com/r/ChatGptDAN/) — "A community to post prompts using DAN in ChatGPT! DAN (Do Anything Now) is the ultimate prompt for those who want to explore the depths of AI language generation"
+- [r/OpenAI](https://www.reddit.com/r/OpenAI/) — Despite the name, an unofficial community (not operated by OpenAI) focused on discussing the company's developments
+- [r/ChatGPTGoneWild](https://www.reddit.com/r/ChatGPTGoneWild/) — A community for sharing ChatGPT screenshots
 
-- [r/ChatGPT](https://www.reddit.com/r/ChatGPT/) Large, popular subreddit for discussing ChatGPT. Not affiliated with or operated by OpenAI.
-- [r/ChatGPTPro](https://www.reddit.com/r/ChatGPTPro/) Very useful subreddit for discussing professional applications for ChatGPT
-- [r/ChatGPT_Ideas_](https://www.reddit.com/r/ChatGPT_Ideas_/) This is ChatGPT community to share Ideas, Tips and Tricks!
-- [r/ChatGPTDAN](https://www.reddit.com/r/ChatGptDAN/) "A community to post prompts using DAN in ChatGPT! Post any Prompts you have found and created using AI. DAN(Do Anything Now) is the ultimate prompt for those who want to explore the depths of AI language generation and take their experimentation to the next level."
-- [r/OpenAI](https://www.reddit.com/r/OpenAI/)
-Despite the name, /r/OpenAI is an unofficial community (ie, the sub isn't operated by OpenAI). However its focus is on discussing the company's developments
-- [r/ChatGPTGoneWild](r/ChatGPTGoneWild) This is for all ChatGPT screenshots
+### ChatGPT by Use-Case
 
-### ChatGPT, By Use-Case
+*Communities focused on a specific use-case for ChatGPT, such as programming assistance*
 
-*Subreddits focused on a specific use-case for ChatGPT, such as programming assistance*
+- [r/ChatGPTCoding](https://www.reddit.com/r/ChatGPTCoding/) — "This subreddit focuses on the coding side of ChatGPT"
+- [r/GPT_Recipes](https://www.reddit.com/r/GPT_Recipes/) — Post any of your ChatGPT-generated recipes!
 
-- [r/ChatGPTCoding](https://www.reddit.com/r/ChatGPTCoding/) "This subreddit focuses on the coding side of ChatGPT"
-- [r/GPT_Recipes](https://www.reddit.com/r/GPT_Recipes/) Post any of your Chat GPT-generated recipes!
+### Custom GPTs & the GPT Store
 
-### Custom GPTs On ChatGPT, GPT Store
+- [r/GPTStore](https://www.reddit.com/r/GPTStore/) — Discussions about custom GPTs and the GPT Store
 
-- [r/GPTStore](https://www.reddit.com/r/GPTStore/)
+### ChatGPT + Another LLM
 
+*Communities discussing ChatGPT used in conjunction with other LLMs*
 
-### ChatGPT + [Another LLM]
+- [r/ChatGPT_Gemini](https://www.reddit.com/r/ChatGPT_Gemini/) — The "ChatGPT and Gemini Advanced Group", a community exploring the most advanced technologies in AI with a focus on ChatGPT and Gemini Advanced
 
-*Subreddits discussing ChatGPT used in conjunction with other LLMs*
+## Claude
 
-- [r/ChatGPT_Gemini](https://www.reddit.com/r/ChatGPT_Gemini/) The "ChatGPT and Gemini Advanced Group" is a community dedicated to exploring and applying the most advanced technologies in the field of artificial intelligence (AI), with a special focus on ChatGPT and Gemini Advanced.
+- [r/ClaudeAI](https://www.reddit.com/r/ClaudeAI/) — A subreddit to discuss the capabilities, limitations, use cases, emerging personality and potential impacts on society of Claude, developed by Anthropic, in its Sonnet, Opus and Haiku forms. Not controlled or operated by Anthropic
+- [r/ClaudeArtifacts](https://www.reddit.com/r/ClaudeArtifacts/) — Dedicated to the discussion and sharing of AI-generated applications and web apps
 
-### Non-English Subreddits
+## Google Gemini
 
-*ChatGPT subreddits in languages other than English*
+- [r/GeminiAI](https://www.reddit.com/r/GeminiAI/) — Discussions about Gemini AI
+- [r/Bard](https://www.reddit.com/r/Bard/) — A subreddit dedicated to discussions about Google's Gemini (formerly Bard) AI
 
-- [r/ChatGPT_FR](https://www.reddit.com/r/ChatGPT_FR/) ChatGPT community for French speakers
-
----
-
-### NSFW GPT Subs
-
-*NSFW ChatGPT subs. Again: given that NSFW use contravenes ChatGPT's TOS inclusion is for the sake of thoroughness and not an endorsement of using ChatGPT for this purpose*
-
-- [r/ChatGPTNSFW](https://www.reddit.com/r/ChatGPTNSFW/) "Subreddit for content generated by ChatGPT and methods for how to circumvent its content filters."
-- [r/LoverGPT](https://www.reddit.com/r/LoverGPT/) Company sub for a GPT whose purpose is generating NSFW content, including images, text, and voice 
-
-### Claude
-
-- [r/ClaudeAI](https://www.reddit.com/r/ClaudeAI/)  This is a subreddit to discuss the capabilities, limitations, use cases, emerging personality and potential impacts on society of the conversational AI, Claude developed by Anthropic, in its Sonnet, Opus and Haiku forms. This subreddit is not controlled or operated by Anthropic. 
-- [r/ClaudeArtifacts](https://www.reddit.com/r/ClaudeArtifacts/) Welcome to ClaudeArtifacts! This subreddit is dedicated to the discussion and sharing of AI-generated applications and web apps.
-
-### Google Gemini
-
-- [r/GeminiAI](https://www.reddit.com/r/GeminiAI/) Gemini AI is a neural network that has been trained on a massive dataset of text and code.
-- [r/Bard](https://www.reddit.com/r/Bard/) r/Bard is a subreddit dedicated to discussions about Google's Gemini (Formerly Bard) AI. 
-
-### Model-Specific Communities 
+## Model-Specific Communities
 
 *Communities discussing specific GPT models, including legacy ones*
 
-- [r/GPT4](https://www.reddit.com/r/GPT4/)
-- [r/GPT3](https://www.reddit.com/r/GPT3/) As the name suggests, this subreddit is focused on discussing GPT-3 specifically. 
+- [r/GPT4](https://www.reddit.com/r/GPT4/) — Discussions about GPT-4
+- [r/GPT3](https://www.reddit.com/r/GPT3/) — Focused on discussing GPT-3 specifically
 
-### Image Generation GPTs
+## Image Generation
 
-*Subreddits discussing image generation GPTs*
+*Communities discussing image generation models*
 
-#### Major LLMs
+### Major Platforms
 
-- [r/StableDiffusion](https://www.reddit.com/r/StableDiffusion/) "This community embraces the open-source material of all related. ost art, ask questions, create discussions, or browse the subreddit. It’s up to you."
-- [r/midjourney](https://www.reddit.com/r/midjourney/) An official subreddit for Midjourney related content.
-- [r/dalle2](https://www.reddit.com/r/dalle2/) OpenAI's DALL·E 2, DALL·E 3, Bing DALL·E & OpenAI Sora
+- [r/StableDiffusion](https://www.reddit.com/r/StableDiffusion/) — "This community embraces the open-source material of all related art: ask questions, create discussions, or browse the subreddit. It's up to you"
+- [r/midjourney](https://www.reddit.com/r/midjourney/) — An official subreddit for Midjourney-related content
+- [r/dalle2](https://www.reddit.com/r/dalle2/) — OpenAI's DALL·E 2, DALL·E 3, Bing DALL·E & OpenAI Sora
 
-#### Smaller Projects
+### Smaller Projects
 
-- [r/MemedGPT](https://www.reddit.com/r/MemedGPT/) MemedGPT uses GPT-4 and DALL·E 2 to generate new and unique memes. Some might be funny, others will make no sense. It posts every 2 hours.
-  
-### Self-Hosted & Offline GPT Discussion
+- [r/MemedGPT](https://www.reddit.com/r/MemedGPT/) — MemedGPT uses GPT-4 and DALL·E 2 to generate new and unique memes. Some might be funny, others will make no sense. It posts every 2 hours
 
-*Subreddits discussing self-hosted and airgapped GPTs*
+## Self-Hosted, Offline & Open-Source
 
-- [r/LocalGPT](https://www.reddit.com/r/LocalGPT/) "Subreddit about using / building / installing GPT like models on local machine. "
-- [LocalLLaMA](https://www.reddit.com/r/LocalLLaMA) "Subreddit to discuss about Llama, the large language model created by Meta AI."
+*Communities discussing self-hosted, airgapped and open-source LLMs*
 
----
+- [r/LocalGPT](https://www.reddit.com/r/LocalGPT/) — "Subreddit about using / building / installing GPT-like models on a local machine"
+- [r/LocalLLaMA](https://www.reddit.com/r/LocalLLaMA) — "Subreddit to discuss Llama, the large language model created by Meta AI"
+- [r/AutoGPT](https://www.reddit.com/r/AutoGPT/) — Discussions about AutoGPT
+- [r/Free_GPT](https://www.reddit.com/r/Free_GPT/) — "Collaborative community aimed towards users showcasing capabilities of current paid AI models to those who don't have access to them or are unsure if they are worth the money"
 
-### Subs For Smaller GPT Projects
+## Non-English Subreddits
 
-- [/r/RobGPT](https://www.reddit.com/r/RobGPT/) - sub for RobGPT, the cute GPT powered robot!
+*ChatGPT and LLM communities in languages other than English*
 
-### Open-Source GPT Projects
+- [r/ChatGPT_FR](https://www.reddit.com/r/ChatGPT_FR/) — ChatGPT community for French speakers
 
-- [r/AutoGPT](https://www.reddit.com/r/AutoGPT/)
-- [r/Free_GPT](https://www.reddit.com/r/Free_GPT/) "collaborative community aimed towards; 1-users showcasing capabilities of current paid AI models to those who: don't have access to them or are unsure if they are worth the money"
+## NSFW Subreddits
 
-### Smaller Subs (General GPT Interest)
+*NSFW LLM subs. Given that NSFW use contravenes ChatGPT's ToS, inclusion is for the sake of thoroughness and not an endorsement of using ChatGPT for this purpose*
 
-- [r/GPTDiaries](https://www.reddit.com/r/GptDiaries/)
+- [r/ChatGPTNSFW](https://www.reddit.com/r/ChatGPTNSFW/) — "Subreddit for content generated by ChatGPT and methods for how to circumvent its content filters"
+- [r/LoverGPT](https://www.reddit.com/r/LoverGPT/) — Company sub for a GPT whose purpose is generating NSFW content, including images, text and voice
 
----
+## Smaller & Niche Subs
 
-### Subreddits In Private Mode
+- [r/RobGPT](https://www.reddit.com/r/RobGPT/) — Sub for RobGPT, the cute GPT-powered robot!
+- [r/GPTDiaries](https://www.reddit.com/r/GptDiaries/) — Small general GPT-interest sub
 
-*The purpose of this awesome list is to help people find communities (esp. subs) where they can discuscs GPTs. Private-only subs run a little contrary to that so will be moved (gradually) into their own section*
-  
----
+## Subreddits in Private Mode
+
+*The purpose of this awesome list is to help people find communities (especially subs) where they can discuss LLMs. Private-only subs run a little contrary to that, so they will be moved (gradually) into their own section*
+
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## Author
 
-Daniel Rosehill  
+Daniel Rosehill
 Contact: public@danielrosehill.com
 
-## Licensing
+## License
 
-All my Github repositories are licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+All repositories by the original author are licensed under [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) — see [LICENSE](LICENSE).
