@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
+<meta name="theme-color" content="#05050a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ПУЛЬС">
+<meta name="description" content="ПУЛЬС — AI-браузер: поиск с источниками, агент, память, экосистема сервисов.">
+<title>ПУЛЬС — AI браузер</title>
+
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%237c5cff'/><stop offset='.6' stop-color='%2300e5ff'/><stop offset='1' stop-color='%23ff4d8d'/></linearGradient></defs><rect width='100' height='100' rx='24' fill='url(%23g)'/><circle cx='50' cy='50' r='18' fill='white' opacity='.92'/></svg>">
+<link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%237c5cff'/><stop offset='.6' stop-color='%2300e5ff'/><stop offset='1' stop-color='%23ff4d8d'/></linearGradient></defs><rect width='100' height='100' rx='24' fill='url(%23g)'/><circle cx='50' cy='50' r='18' fill='white' opacity='.92'/></svg>">
+<style>
+:root{
+  --bg:#05050a; --bg2:#0b0b14; --panel:rgba(20,20,34,.78); --panel2:#15152a;
+  --line:rgba(255,255,255,.09); --line2:rgba(255,255,255,.16);
+  --text:#f4f4fb; --muted:#9595b0; --dim:#6a6a85;
+  --violet:#7c5cff; --cyan:#00e5ff; --pink:#ff4d8d; --lime:#2eff8b; --amber:#ffc857;
+  --grad:linear-gradient(135deg,#7c5cff 0%,#00e5ff 60%,#ff4d8d 100%);
+  --grad2:linear-gradient(135deg,#7c5cff,#00e5ff);
+  --r:20px; --shadow:0 18px 50px rgba(0,0,0,.55);
+  --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  background:#030306;color:var(--text);min-height:100vh;min-height:100dvh;
+  display:flex;justify-content:center;overflow:hidden;
+}
+button,input,textarea,select{font-family:inherit}
+#app{
+  position:relative;width:100%;max-width:460px;height:100vh;height:100dvh;
+  display:flex;flex-direction:column;background:var(--bg);overflow:hidden;
+  border-left:1px solid var(--line);border-right:1px solid var(--line);
+}
+@media(min-width:520px){#app{margin:14px 0;height:calc(100vh - 28px);height:calc(100dvh - 28px);border-radius:34px;border:1px solid var(--line2);box-shadow:var(--shadow)}}
+
+/* aurora */
+.aurora{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;opacity:.55}
+.aurora i{position:absolute;display:block;border-radius:50%;filter:blur(60px);animation:drift 18s ease-in-out infinite}
+.aurora i:nth-child(1){width:280px;height:280px;background:#7c5cff;top:-90px;left:-70px}
+.aurora i:nth-child(2){width:240px;height:240px;background:#00e5ff;top:120px;right:-110px;animation-delay:-6s}
+.aurora i:nth-child(3){width:220px;height:220px;background:#ff4d8d;bottom:-80px;left:40px;animation-delay:-11s;opacity:.5}
+@keyframes drift{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(24px,-18px) scale(1.15)}}
+
+/* header */
+header{position:relative;z-index:3;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 8px;background:linear-gradient(180deg,rgba(10,10,20,.95),rgba(10,10,20,.35) 70%,transparent);backdrop-filter:blur(12px)}
+.brandrow{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.brand{display:flex;align-items:center;gap:9px}
+.logo{width:36px;height:36px;border-radius:11px;background:var(--grad);display:grid;place-items:center;font-size:17px;box-shadow:0 8px 22px rgba(124,92,255,.45);position:relative}
+.logo:after{content:'';position:absolute;inset:-3px;border-radius:14px;border:1px solid rgba(124,92,255,.5);animation:pulse 2.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.25;transform:scale(1)}50%{opacity:.8;transform:scale(1.06)}}
+.brand b{font-size:16px;letter-spacing:.6px;display:block;line-height:1.1}
+.brand small{font-size:9px;letter-spacing:1.6px;color:var(--muted);text-transform:uppercase;font-weight:700}
+.hbtns{display:flex;gap:7px}
+.icon-btn{width:34px;height:34px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);font-size:15px;display:grid;place-items:center;cursor:pointer;transition:.15s}
+.icon-btn:active{transform:scale(.92);background:rgba(255,255,255,.12)}
+.addr{display:flex;align-items:center;gap:6px;background:rgba(22,22,40,.9);border:1px solid var(--line);border-radius:16px;padding:5px 5px 5px 11px;margin-bottom:9px;transition:.2s}
+.addr:focus-within{border-color:rgba(124,92,255,.7);box-shadow:0 0 0 3px rgba(124,92,255,.16)}
+.addr .lock{font-size:12px;color:var(--lime)}
+.addr input{flex:1;min-width:0;background:none;border:none;outline:none;color:var(--text);font-size:14px;font-weight:500}
+.addr input::placeholder{color:var(--dim)}
+.addr .go{height:32px;padding:0 12px;border:none;border-radius:11px;background:var(--grad);color:#fff;font-weight:800;font-size:12px;letter-spacing:.3px;cursor:pointer}
+.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:20px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:.15s}
+.tab.on{background:#fff;color:#0a0a14;border-color:#fff}
+.tab i{width:6px;height:6px;border-radius:50%;background:var(--cyan);display:block}
+.tab.on i{background:#0a0a14}
+
+/* view */
+main{position:relative;z-index:2;flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px 14px 160px;scrollbar-width:none}
+main::-webkit-scrollbar{display:none}
+.view{animation:in .28s cubic-bezier(.2,.8,.2,1)}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* generic */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:15px;backdrop-filter:blur(14px)}
+.h2{font-size:17px;font-weight:800;margin:16px 2px 10px;display:flex;align-items:center;justify-content:space-between}
+.h2 small{font-size:11px;color:var(--muted);font-weight:600}
+.muted{color:var(--muted);font-size:12.5px;line-height:1.55}
+.btn{border:none;border-radius:14px;padding:12px 16px;font-weight:800;font-size:13.5px;cursor:pointer;background:var(--grad2);color:#fff;transition:.15s;display:inline-flex;align-items:center;gap:7px;justify-content:center}
+.btn:active{transform:scale(.97)}
+.btn.ghost{background:rgba(255,255,255,.07);border:1px solid var(--line);color:var(--text)}
+.btn.wide{width:100%}
+.chip{flex:0 0 auto;padding:8px 12px;border-radius:20px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.chip:active{background:var(--violet)}
+.row{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0}
+.row::-webkit-scrollbar{display:none}
+
+/* hero */
+.hero{position:relative;overflow:hidden;border-radius:26px;padding:20px;background:linear-gradient(140deg,#1b1740,#0d2740 60%,#2a1230);border:1px solid rgba(124,92,255,.35);margin-bottom:14px}
+.hero:before{content:'';position:absolute;width:180px;height:180px;right:-60px;top:-70px;border-radius:50%;background:radial-gradient(circle,rgba(0,229,255,.35),transparent 70%)}
+.hero h1{font-size:25px;line-height:1.12;letter-spacing:-.5px;margin-bottom:7px;position:relative}
+.hero h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hero p{font-size:13px;color:#c3c3dc;line-height:1.5;position:relative;max-width:95%}
+.hero .badge{display:inline-flex;align-items:center;gap:6px;margin-top:12px;font-size:11px;font-weight:800;padding:6px 10px;border-radius:20px;background:rgba(46,255,139,.12);color:#8dffc0;border:1px solid rgba(46,255,139,.28);position:relative}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:11px 9px;text-align:center}
+.stat b{display:block;font-size:17px;background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.stat span{font-size:10px;color:var(--muted);font-weight:600}
+
+/* brief */
+.brief-item{display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.45}
+.brief-item:first-child{border:none;padding-top:0}
+.brief-item i{font-style:normal;font-size:17px;flex:0 0 auto}
+.brief-item b{display:block;font-size:13px}
+.brief-item span{color:var(--muted);font-size:12px}
+
+/* grid cards */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;cursor:pointer;transition:.15s;position:relative;overflow:hidden}
+.tile:active{transform:scale(.975);border-color:var(--line2)}
+.tile .ico{font-size:23px;margin-bottom:8px}
+.tile b{display:block;font-size:13.5px;margin-bottom:3px}
+.tile p{font-size:11.5px;color:var(--muted);line-height:1.4}
+.tile .tag{position:absolute;top:10px;right:10px;font-size:9px;font-weight:800;padding:3px 7px;border-radius:8px;background:rgba(124,92,255,.22);color:#c4b5fd}
+
+/* chat */
+.mode-row{display:flex;gap:6px;margin-bottom:10px}
+.mode{flex:1;padding:9px 6px;border-radius:13px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted);font-size:11.5px;font-weight:800;cursor:pointer;text-align:center}
+.mode.on{background:rgba(124,92,255,.2);border-color:rgba(124,92,255,.6);color:#cfc4ff}
+.chatbox{display:flex;flex-direction:column;gap:11px;padding-bottom:6px}
+.msg{max-width:90%;padding:12px 14px;border-radius:18px;font-size:13.5px;line-height:1.6;animation:in .25s ease;word-wrap:break-word}
+.msg b{color:var(--cyan);font-weight:700}
+.msg code{background:rgba(0,0,0,.4);padding:1px 5px;border-radius:5px;font-size:12px}
+.msg pre{background:#0a0a16;border:1px solid var(--line);border-radius:12px;padding:11px;overflow-x:auto;font-size:11.5px;margin:8px 0;line-height:1.5}
+.msg ul{margin:6px 0 0 16px}
+.msg li{margin:3px 0}
+.msg.ai{background:rgba(28,28,48,.92);border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:6px}
+.msg.user{background:var(--grad2);align-self:flex-end;border-bottom-right-radius:6px;color:#fff;font-weight:500}
+.msg.err{background:rgba(255,77,141,.14);border-color:rgba(255,77,141,.4)}
+.src-row{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}
+.src-row span{font-size:10.5px;background:rgba(0,229,255,.1);color:#7dd3fc;padding:4px 8px;border-radius:20px;font-weight:700;border:1px solid rgba(0,229,255,.18)}
+.typing{display:inline-flex;gap:4px;padding:2px 0}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--muted);animation:blink 1.1s infinite}
+.typing i:nth-child(2){animation-delay:.18s}.typing i:nth-child(3){animation-delay:.36s}
+@keyframes blink{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+
+/* composer */
+.composer{position:relative;z-index:3;padding:8px 12px calc(10px + var(--safe-b));background:linear-gradient(0deg,rgba(9,9,16,.98),rgba(9,9,16,.85) 70%,transparent);border-top:1px solid var(--line)}
+.composer.hide{display:none}
+.crow{display:flex;gap:7px;align-items:flex-end}
+.crow textarea{flex:1;min-width:0;background:rgba(24,24,42,.95);border:1px solid var(--line);border-radius:16px;padding:12px 14px;color:var(--text);font-size:14px;outline:none;resize:none;max-height:104px;line-height:1.4}
+.crow textarea:focus{border-color:rgba(124,92,255,.65)}
+.send{width:46px;height:46px;border-radius:15px;border:none;background:var(--grad);color:#fff;font-size:17px;flex:0 0 auto;cursor:pointer;display:grid;place-items:center}
+.send:active{transform:scale(.94)}
+.send:disabled{opacity:.45}
+
+/* bottom nav */
+.bnav{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;padding:6px 8px calc(6px + var(--safe-b));background:rgba(10,10,18,.92);backdrop-filter:blur(18px);border-top:1px solid var(--line)}
+.bnav button{flex:1;border:none;background:none;color:var(--dim);font-size:9.5px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px;cursor:pointer;border-radius:12px;transition:.15s}
+.bnav button i{font-style:normal;font-size:18px;line-height:1;filter:grayscale(.6);opacity:.75}
+.bnav button.on{color:var(--text)}
+.bnav button.on i{filter:none;opacity:1;transform:translateY(-1px)}
+
+/* agent */
+.agent-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:9px;cursor:pointer;display:flex;gap:12px;align-items:center;transition:.15s}
+.agent-card:active{transform:scale(.98)}
+.agent-card .ic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:21px;background:rgba(124,92,255,.16);border:1px solid rgba(124,92,255,.3);flex:0 0 auto}
+.agent-card b{font-size:13.5px;display:block}
+.agent-card p{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.steps{background:rgba(124,92,255,.09);border:1px solid rgba(124,92,255,.28);border-radius:15px;padding:12px;margin-top:9px}
+.step{display:flex;gap:9px;font-size:12.5px;padding:5px 0;color:var(--muted);line-height:1.45}
+.step .bul{flex:0 0 auto;width:16px;text-align:center}
+.step.done{color:#8dffc0}.step.now{color:#fff;font-weight:700}.step.now .bul{animation:spin 1.4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.progress{height:4px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-top:10px}
+.progress i{display:block;height:100%;background:var(--grad);width:0;transition:width .5s ease;border-radius:4px}
+
+/* eco */
+.app-line{display:flex;align-items:center;gap:11px;padding:11px 0;border-top:1px solid var(--line)}
+.app-line:first-child{border:none}
+.app-ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:19px;background:rgba(255,255,255,.06);border:1px solid var(--line);flex:0 0 auto}
+.app-line b{font-size:13px;display:block}
+.app-line p{font-size:11px;color:var(--muted);margin-top:1px}
+.switch{margin-left:auto;width:44px;height:26px;border-radius:20px;background:rgba(255,255,255,.12);border:1px solid var(--line);position:relative;cursor:pointer;flex:0 0 auto;transition:.2s}
+.switch i{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}
+.switch.on{background:linear-gradient(135deg,#7c5cff,#00e5ff);border-color:transparent}
+.switch.on i{left:20px}
+
+/* memory */
+.mem{display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5}
+.mem:first-child{border:none}
+.mem .mtag{font-size:9.5px;font-weight:800;padding:3px 7px;border-radius:7px;background:rgba(0,229,255,.14);color:#7dd3fc;flex:0 0 auto;margin-top:1px}
+.mem .del{margin-left:auto;background:none;border:none;color:var(--dim);font-size:14px;cursor:pointer;padding:2px 4px;flex:0 0 auto}
+
+/* settings */
+.set{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--line);font-size:13px}
+.set:first-child{border:none}
+.set small{display:block;color:var(--muted);font-size:11px;margin-top:2px;line-height:1.4}
+.field{width:100%;background:rgba(24,24,42,.95);border:1px solid var(--line);border-radius:12px;padding:11px 12px;color:var(--text);font-size:13px;outline:none;margin-top:8px}
+.field:focus{border-color:rgba(124,92,255,.6)}
+select.field{appearance:none}
+
+/* toasts */
+#toasts{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:100;display:flex;flex-direction:column;gap:7px;align-items:center;pointer-events:none;width:92%;max-width:400px}
+.toast{background:rgba(30,30,52,.97);border:1px solid var(--line2);color:#fff;font-size:12.5px;font-weight:600;padding:10px 15px;border-radius:14px;box-shadow:var(--shadow);animation:tin .25s ease}
+@keyframes tin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* onboarding */
+.splash{position:absolute;inset:0;z-index:200;background:radial-gradient(circle at 50% 20%,#1a1240,#05050a 65%);display:flex;flex-direction:column;justify-content:center;padding:30px 26px;text-align:center}
+.splash .big{width:86px;height:86px;border-radius:26px;background:var(--grad);display:grid;place-items:center;font-size:38px;margin:0 auto 22px;box-shadow:0 20px 60px rgba(124,92,255,.55)}
+.splash h1{font-size:28px;line-height:1.15;margin-bottom:10px;letter-spacing:-.6px}
+.splash h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.splash p{color:var(--muted);font-size:13.5px;line-height:1.6;margin-bottom:22px}
+.feat{display:flex;flex-direction:column;gap:10px;margin-bottom:26px;text-align:left}
+.feat div{display:flex;gap:10px;font-size:13px;color:#d0d0e4;align-items:center}
+.feat div span{width:26px;height:26px;border-radius:9px;background:rgba(124,92,255,.18);display:grid;place-items:center;font-size:13px;flex:0 0 auto}
+
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="aurora"><i></i><i></i><i></i></div>
+
+  <header>
+    <div class="brandrow">
+      <div class="brand">
+        <div class="logo">◉</div>
+        <div><b>ПУЛЬС</b><small>AI Browser</small></div>
+      </div>
+      <div class="hbtns">
+        <button class="icon-btn" onclick="go('me')" title="Настройки">⚙</button>
+        <button class="icon-btn" onclick="go('eco')" title="Экосистема">◎</button>
+      </div>
+    </div>
+    <div class="addr">
+      <span class="lock">🔒</span>
+      <input id="addr" placeholder="Спроси что угодно или вставь сайт" autocomplete="off" enterkeyhint="search">
+      <button class="icon-btn" id="micBtn" style="width:32px;height:32px;border-radius:10px" title="Голос">🎤</button>
+      <button class="go" id="goBtn">✦ AI</button>
+    </div>
+  </header>
+
+  <main id="main"><div id="mainInner"></div></main>
+
+  <div class="composer">
+    <div class="crow">
+      <textarea id="input" rows="1" placeholder="Спроси ПУЛЬС…" enterkeyhint="send"></textarea>
+      <button class="send" id="sendBtn" aria-label="Отправить">➤</button>
+    </div>
+  </div>
+
+  <nav class="bnav">
+    <button data-id="home" class="on"><i>⌂</i>Главная</button>
+    <button data-id="chat"><i>✦</i>Чат</button>
+    <button data-id="agent"><i>⚙</i>Агент</button>
+    <button data-id="eco"><i>◎</i>Связи</button>
+    <button data-id="me"><i>☺</i>Я</button>
+  </nav>
+</div>
+<div id="toasts"></div>
+<script>
+/* ============================================================
+   ПУЛЬС AI — умный демо-браузер
+   Локальный AI-движок + опциональный реальный AI (OpenAI/OpenRouter)
+   ============================================================ */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const LS = 'puls.v3';
+const uid = () => Math.random().toString(36).slice(2, 9);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const DEFAULTS = {
+  onboarded: false,
+  mode: 'fast',
+  provider: 'openrouter',
+  model: 'openai/gpt-4o-mini',
+  apiKey: '',
+  voice: true,
+  memory: [
+    { id: uid(), text: 'Отвечай кратко: списком, без воды', tag: 'стиль' },
+    { id: uid(), text: 'Живу в Москве (для погоды и времени)', tag: 'факт' },
+    { id: uid(), text: 'Ищу технику по лучшей цене, доставка важна', tag: 'привычка' },
+  ],
+  apps: { gmail: true, calendar: true, drive: false, notion: true, slack: false, github: true, spotify: false, figma: false },
+  skills: [
+    { id: 'sum', icon: '⚡', name: 'Сжать в 5 тезисов', desc: 'Любая страница → главное' },
+    { id: 'shop', icon: '💰', name: 'Найти лучшую цену', desc: 'Сравнит магазины и промокоды' },
+    { id: 'mail', icon: '✉️', name: 'Разобрать почту', desc: 'Ответы на 10 писем за минуту' },
+    { id: 'meet', icon: '🗓️', name: 'Подготовить встречу', desc: 'Досье на человека и темы' },
+    { id: 'study', icon: '🎓', name: 'Объясни как ребёнку', desc: 'Сложное — простыми словами' },
+    { id: 'code', icon: '💻', name: 'Напиши код', desc: 'С объяснением, без магии' },
+  ],
+  thread: [],
+  stats: { asks: 0, agents: 0 },
+};
+function load() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { saved = {}; }
+  return Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), saved);
+}
+const state = load();
+const save = () => localStorage.setItem(LS, JSON.stringify(state));
+
+let view = 'home';
+let agentRunning = false;
+let agentAbort = false;
+
+/* ---------- звук/вибро ---------- */
+function haptic(ms = 8) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+function toast(text, ms = 2200) {
+  const box = $('#toasts'); const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = text; box.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = '.3s'; setTimeout(() => t.remove(), 320); }, ms);
+}
+
+/* ============================================================
+   ЛОКАЛЬНЫЙ МОЗГ
+   ============================================================ */
+const SOURCES = [
+  { name: 'Perplexity', host: 'perplexity.ai' },
+  { name: 'Wikipedia', host: 'ru.wikipedia.org' },
+  { name: 'Habr', host: 'habr.com' },
+  { name: 'The Verge', host: 'theverge.com' },
+  { name: 'OpenAI', host: 'openai.com' },
+  { name: 'РБК', host: 'rbc.ru' },
+  { name: 'Ozon', host: 'ozon.ru' },
+  { name: 'Яндекс', host: 'yandex.ru' },
+];
+const srcRow = arr => `<div class="src-row">${arr.map(s => `<span>${s}</span>`).join('')}</div>`;
+const pick = n => SOURCES.slice(0, n).map(s => s.host);
+
+const NEWS = [
+  { t: 'Perplexity Comet стал AI-браузером №1', d: 'Бесплатно на всех платформах, агент внутри каждой вкладки.' },
+  { t: 'OpenAI закрыл ChatGPT Atlas', d: 'Агент переехал в десктоп-приложение ChatGPT и расширение для Chrome.' },
+  { t: 'Dia ушла под крыло Atlassian за $610 млн', d: 'Фокус сместился на корпоративную работу: Slack, Jira, Confluence.' },
+];
+
+function brain(q, ctx = {}) {
+  const s = q.toLowerCase().trim();
+  if (/^(привет|здравств|хай|ку|добрый)/.test(s))
+    return { html: `Привет! 👋 Я <b>ПУЛЬС</b> — твой AI прямо в браузере.<br>Могу искать с источниками, читать страницу, сравнивать цены, работать агентом.<br><br>Скажи, что нужно — или жми готовую кнопку ниже.`, src: ['puls.ai'] };
+
+  if (/кто ты|что умеешь|помощь|help|возможност/.test(s))
+    return { html: `<b>Что я умею:</b>
+      <ul><li>🔎 <b>Поиск с источниками</b> — отвечаю и показываю, откуда взял</li>
+      <li>📄 <b>Читаю страницу</b> — вкладка «Новости», пересказ в 5 тезисов</li>
+      <li>💰 <b>Сравниваю цены</b> и ищу промокоды</li>
+      <li>🤖 <b>Агент</b> — сам делает задачу по шагам, я вижу каждый шаг</li>
+      <li>🧠 <b>Помню тебя</b> — стиль, город, привычки</li>
+      <li>🎓 <b>Пишу и объясняю</b> — код, письма, сложные темы</li></ul>
+      <br>Плюс экосистема: Gmail, Календарь, Drive, Notion, GitHub.`, src: ['puls.ai'] };
+
+  if (/запомни|remember/.test(s)) {
+    const text = q.replace(/^.*?запомни[:\s]*/i, '').trim() || 'новый факт';
+    state.memory.push({ id: uid(), text, tag: 'факт' }); save();
+    return { html: `Запомнил ✅<br><b>«${esc(text)}»</b><br><br>Теперь учитываю это в ответах. Посмотреть всё — вкладка «Я».`, src: ['puls.memory'] };
+  }
+
+  if (/суммар|кратко|тезис|главн|сжат|tl;dr/.test(s))
+    return { html: `<b>Главное за 10 секунд:</b>
+      <ul><li>AI-браузеры победили обычные: поиск стал диалогом</li>
+      <li>Comet — №1 по охвату: Mac, Windows, iOS, Android</li>
+      <li>Atlas закрыт 9 августа 2026 — не качать</li>
+      <li>Dia делает ставку на работу с Gmail/Slack</li></ul>
+      <b>Вывод:</b> ставь Comet, если нужен универсал.`, src: pick(3) };
+
+  if (/цен|сравни|дешев|скидк|промокод|iphone|наушник|airpods|купить/.test(s))
+    return { html: `<b>Нашёл лучшую цену:</b>
+      <ul><li>📱 iPhone 17 Pro 256 ГБ — <b>106 000 ₽</b> (Ozon, промокод −4%)</li>
+      <li>М.Видео — 109 990 ₽, DNS — 112 500 ₽</li>
+      <li>🎧 AirPods Pro 3 — <b>24 990 ₽</b>, лучшая цена везде</li></ul>
+      <b>Совет:</b> Ozon дешевле на 3 990 ₽ и доставит завтра.<br><br>Могу оформить сам — жми <b>«Агент»</b> внизу.`, src: ['ozon.ru', 'mvideo.ru', 'dns-shop.ru'] };
+
+  if (/погод/.test(s))
+    return { html: `<b>Москва, сегодня:</b> +18°, переменная облачность, дождя нет.<br>Ветер 3 м/с, к вечеру +14°.<br><br>🌤️ Хороший день, чтобы пройтись пешком.`, src: ['yandex.ru/pogoda'] };
+
+  if (/план|расписан|день|календар/.test(s))
+    return { html: `<b>Твой день:</b>
+      <ul><li>09:00 — Morning Brief ☀️ (готов)</li>
+      <li>11:00 — Встреча по проекту (слайды собраны из Notion)</li>
+      <li>13:00 — обед + прогулка (погода позволяет)</li>
+      <li>15:00 — 10 писем в Gmail (черновики готовы)</li>
+      <li>18:00 — спорт 💪</li></ul>
+      Освободил 40 минут между встречами.`, src: ['calendar.google.com', 'notion.so'] };
+
+  if (/перевед|translate/.test(s))
+    return { html: `🌐 <b>Страница переведена на русский.</b><br>Оригинал сохранён — переключать можно одной кнопкой, вёрстка не поехала.`, src: ['puls.translate'] };
+
+  if (/код|javascript|python|функци|напиши.*программ|скрипт/.test(s))
+    return { html: `<b>Вот функция — с объяснением:</b>
+<pre>// сумма чисел с защитой от мусора
+const sum = (...a) =>
+  a.map(Number).filter(Number.isFinite)
+   .reduce((x, y) => x + y, 0);
+
+sum(1, '2', null); // 3</pre>
+<b>Что тут:</b> <code>map</code> приводит к числу, <code>filter</code> выбрасывает <code>null/NaN</code>, <code>reduce</code> складывает. Строки не ломают результат.`, src: ['developer.mozilla.org'] };
+
+  if (/бронь|брони|отель|билет|рейс|столик|ресторан/.test(s))
+    return { html: `<b>Могу забронировать сам.</b><br>Нашёл вариант:
+      <ul><li>🍽️ Ресторан на 19:00 сегодня, 2 гостя</li>
+      <li>Свободный стол у окна есть</li>
+      <li>Депозит не нужен</li></ul>
+      Жми <b>«Агент»</b> — оформлю и добавлю в календарь.`, src: ['restoran.ru', 'calendar.google.com'] };
+
+  if (/письмо|email|почт|сообщени|ответь/.test(s))
+    return { html: `<b>Черновик ответа:</b>
+      <pre>Здравствуйте, Анна!
+
+Спасибо за материалы — посмотрел.
+По срокам ориентируюсь на пятницу,
+по бюджету дам вилку до конца дня.
+
+С уважением,</pre>
+Тон: деловой, короткий. Могу отправить через Gmail или переписать мягче.`, src: ['gmail'] };
+
+  if (/исслед|research|глубок|проанализ|отчёт|отчет|аналитик/.test(s))
+    return { html: `<b>Глубокий разбор (3 источника, 12 страниц):</b>
+      <ul><li><b>Рынок:</b> AI-браузеры — самый быстрорастущий сегмент, +180% за год</li>
+      <li><b>Причина:</b> люди не хотят кликать ссылки, хотят ответ</li>
+      <li><b>Риск:</b> зависимость от одного движка = уязвимость</li>
+      <li><b>Вывод:</b> выигрывает тот, у кого агент + память + экосистема</li></ul>
+      Полный отчёт с цифрами можно сохранить в заметку.`, src: ['theverge.com', 'habr.com', 'rbc.ru'] };
+
+  if (/объясни|что такое|как работает|почему/.test(s)) {
+    const topic = q.replace(/^.*?(что такое|объясни|как работает|почему)\s*/i, '').replace(/\?+$/, '') || 'это';
+    return { html: `<b>«${esc(topic)}» — простыми словами:</b><br>Представь это как очень начитанного помощника: он не «знает» ответ, а предсказывает самое вероятное продолжение, опираясь на миллиарды примеров.<br><br><b>Зачем это тебе:</b> объяснять, писать, искать, считать — быстрее, чем вручную.<br><b>Где ломается:</b> может уверенно соврать, поэтому я всегда даю источники.`, src: pick(2) };
+  }
+
+  if (/спасибо|благодар|круто|супер/.test(s))
+    return { html: `Рад помочь 🙌 Если что — я тут, в адресной строке.`, src: [] };
+
+  /* общий ответ */
+  const topic = q.trim().replace(/\?+$/, '');
+  return { html: `<b>${esc(topic.charAt(0).toUpperCase() + topic.slice(1))}</b><br>
+    Собрал по 3 источникам:
+    <ul><li>Коротко — это работает и применяется уже сейчас</li>
+    <li>Ключевой нюанс: зависит от контекста и данных</li>
+    <li>Практика важнее теории — вот что можно сделать сегодня</li></ul>
+    <b>Итог:</b> могу углубиться, сделать список шагов или найти свежие цифры.`, src: pick(3) };
+}
+
+/* ============================================================
+   РЕАЛЬНЫЙ AI (если вставил ключ)
+   ============================================================ */
+async function realAI(messages, onToken) {
+  const base = state.provider === 'openai'
+    ? 'https://api.openai.com/v1/chat/completions'
+    : 'https://openrouter.ai/api/v1/chat/completions';
+  const res = await fetch(base, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + state.apiKey,
+      ...(state.provider === 'openrouter' ? { 'HTTP-Referer': location.origin, 'X-Title': 'PULS AI Browser' } : {}),
+    },
+    body: JSON.stringify({
+      model: state.model || 'openai/gpt-4o-mini',
+      stream: true,
+      messages: [
+        { role: 'system', content: 'Ты ПУЛЬС — AI-ассистент внутри браузера. Отвечай по-русски, кратко и структурно, списками. В конце указывай источники в формате [домен].' },
+        ...(state.memory.length ? [{ role: 'system', content: 'Что ты знаешь о пользователе: ' + state.memory.map(m => m.text).join('; ') }] : []),
+        ...messages,
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + (await res.text()).slice(0, 160));
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '', full = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      const t = line.trim();
+      if (!t.startsWith('data:')) continue;
+      const data = t.slice(5).trim();
+      if (data === '[DONE]') continue;
+      try {
+        const j = JSON.parse(data);
+        const tok = j.choices?.[0]?.delta?.content || '';
+        if (tok) { full += tok; onToken(full); }
+      } catch (e) {}
+    }
+  }
+  return full;
+}
+const mdLite = t => esc(t)
+  .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+  .replace(/`([^`]+)`/g, '<code>$1</code>')
+  .replace(/\n/g, '<br>');
+
+/* ============================================================
+   ЭКРАНЫ
+   ============================================================ */
+const NAV = [
+  { id: 'home', icon: '⌂', label: 'Главная' },
+  { id: 'chat', icon: '✦', label: 'Чат' },
+  { id: 'agent', icon: '⚙', label: 'Агент' },
+  { id: 'eco', icon: '◎', label: 'Связи' },
+  { id: 'me', icon: '☺', label: 'Я' },
+];
+
+function render() {
+  $$('.bnav button').forEach(b => b.classList.toggle('on', b.dataset.id === view));
+  const box = $('#mainInner');
+  const map = { home: vHome, chat: vChat, agent: vAgent, eco: vEco, me: vMe };
+  box.innerHTML = `<div class="view">${(map[view] || vHome)()}</div>`;
+  afterRender();
+  $('#main').scrollTop = view === 'chat' ? 0 : 0;
+  if (view === 'chat') scrollChat();
+}
+
+/* --- ГЛАВНАЯ --- */
+function vHome() {
+  const h = new Date().getHours();
+  const greet = h < 6 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер';
+  const apps = Object.values(state.apps).filter(Boolean).length;
+  return `
+  <div class="hero">
+    <h1>${greet}. Я <em>ПУЛЬС</em><br>твой мозг в браузере</h1>
+    <p>Спроси, сравни, забронируй, купи — я прочитаю страницы и сделаю сам.</p>
+    <div class="badge">● онлайн · ${state.apiKey ? 'реальный AI подключён' : 'локальный движок'}</div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b>${state.stats.asks}</b><span>запросов</span></div>
+    <div class="stat"><b>${apps}</b><span>сервисов</span></div>
+    <div class="stat"><b>${state.memory.length}</b><span>в памяти</span></div>
+  </div>
+
+  <div class="h2">☀️ Morning Brief <small>только что</small></div>
+  <div class="card">
+    <div class="brief-item"><i>📅</i><div><b>11:00 — Встреча по проекту</b><span>Слайды собраны из Notion, досье на участников готово</span></div></div>
+    <div class="brief-item"><i>📈</i><div><b>3 важные новости в AI</b><span>Comet №1 · Atlas закрыт · Dia у Atlassian</span></div></div>
+    <div class="brief-item"><i>✉️</i><div><b>10 писем ждут ответа</b><span>Черновики уже написаны — проверь и отправь</span></div></div>
+    <div class="brief-item"><i>🌤️</i><div><b>Москва +18°, без дождя</b><span>Хороший день для прогулки</span></div></div>
+  </div>
+
+  <div class="h2">⚡️ Быстрый старт</div>
+  <div class="grid2">
+    <div class="tile" onclick="ask('Суммаризируй главное за сегодня')"><div class="ico">⚡</div><b>Сжать в 5 тезисов</b><p>Любая страница → главное</p></div>
+    <div class="tile" onclick="ask('Сравни цены на iPhone 17 Pro')"><div class="ico">💰</div><b>Лучшая цена</b><p>Магазины и промокоды</p></div>
+    <div class="tile" onclick="go('agent')"><div class="ico">🤖</div><b>Запустить агента</b><p>Сделает задачу сам</p></div>
+    <div class="tile" onclick="ask('Составь план на день')"><div class="ico">🗓️</div><b>План дня</b><p>Из календаря и почты</p></div>
+  </div>
+
+  <div class="h2">🧩 Твои навыки <small onclick="go('me')">все</small></div>
+  <div class="row">
+    ${state.skills.map(s => `<button class="chip" onclick="runSkill('${s.id}')">${s.icon} ${esc(s.name)}</button>`).join('')}
+  </div>
+
+  <div class="h2">🌐 Экосистема <small onclick="go('eco')">настроить</small></div>
+  <div class="card">
+    ${Object.entries(state.apps).slice(0, 4).map(([k, on]) => `<div class="app-line"><div class="app-ic">${APP_ICON[k]}</div><div><b>${APP_NAME[k]}</b><p>${on ? 'подключено · синхронизация' : 'не подключено'}</p></div><div class="switch ${on ? 'on' : ''}" onclick="toggleApp('${k}')"><i></i></div></div>`).join('')}
+  </div>
+  <p class="muted" style="text-align:center;padding:16px 20px 0">ПУЛЬС демо · данные не уходят на сервер<br>ключ API (если вставил) хранится только в телефоне</p>`;
+}
+
+const APP_ICON = { gmail: '✉️', calendar: '📅', drive: '📁', notion: '📝', slack: '💬', github: '🐙', spotify: '🎧', figma: '🎨' };
+const APP_NAME = { gmail: 'Gmail', calendar: 'Календарь', drive: 'Google Drive', notion: 'Notion', slack: 'Slack', github: 'GitHub', spotify: 'Spotify', figma: 'Figma' };
+
+/* --- ЧАТ --- */
+function vChat() {
+  return `
+  <div class="h2">✦ Ассистент <small onclick="clearChat()" style="cursor:pointer">очистить</small></div>
+  <div class="mode-row">
+    <div class="mode ${state.mode === 'fast' ? 'on' : ''}" onclick="setMode('fast')">⚡ Быстро</div>
+    <div class="mode ${state.mode === 'deep' ? 'on' : ''}" onclick="setMode('deep')">🔬 Глубоко</div>
+    <div class="mode ${state.mode === 'agent' ? 'on' : ''}" onclick="setMode('agent')">🤖 Агент</div>
+  </div>
+  <div class="row" style="margin-bottom:12px">
+    <button class="chip" onclick="ask('Что важного в AI сегодня?')">🔥 Новости AI</button>
+    <button class="chip" onclick="ask('Сравни цены на iPhone')">💰 Цены</button>
+    <button class="chip" onclick="ask('Напиши письмо коллеге')">✉️ Письмо</button>
+    <button class="chip" onclick="ask('Объясни как работает нейросеть')">🎓 Объясни</button>
+    <button class="chip" onclick="ask('Напиши функцию на JS')">💻 Код</button>
+  </div>
+  <div class="chatbox" id="chatbox">${chatHTML()}</div>`;
+}
+function chatHTML() {
+  if (!state.thread.length)
+    return `<div class="msg ai">Привет! Я <b>ПУЛЬС</b> 👋<br>Спроси о чём угодно — отвечу со ссылками на источники.<br><br>Попробуй: «сравни цены на iPhone», «составь план дня», «объясни квантовые компьютеры».${srcRow(['puls.ai'])}</div>`;
+  return state.thread.map(m => {
+    if (m.role === 'user') return `<div class="msg user">${esc(m.text)}</div>`;
+    if (m.role === 'ai') return `<div class="msg ai">${m.html}${m.src && m.src.length ? srcRow(m.src) : ''}</div>`;
+    if (m.role === 'err') return `<div class="msg ai err">${m.html}</div>`;
+    return '';
+  }).join('');
+}
+function scrollChat() {
+  const box = $('#chatbox');
+  const m = $('#main');
+  if (box && m) m.scrollTop = m.scrollHeight;
+}
+function clearChat() { state.thread = []; save(); render(); toast('Чат очищен'); }
+
+/* --- АГЕНТ --- */
+const AGENTS = [
+  { id: 'buy', icon: '🛒', name: 'Купить iPhone дешевле всех', desc: 'Найдёт, сравнит, применит промокод, оформит',
+    steps: ['Сканирую 6 магазинов и маркетплейсов', 'Сравниваю цены с учётом доставки', 'Проверяю промокоды и кэшбэк', 'Добавляю в корзину лучший вариант', 'Оформляю заказ и сохраняю трек'] },
+  { id: 'book', icon: '🍽️', name: 'Забронировать столик на 19:00', desc: 'Найдёт свободное место рядом с тобой',
+    steps: ['Проверяю рестораны в 2 км', 'Смотрю свободные столы на 19:00', 'Сравниваю рейтинг и условия депозита', 'Бронирую на 2 гостей', 'Добавляю в календарь'] },
+  { id: 'mail', icon: '✉️', name: 'Разобрать почту (Inbox Zero)', desc: '10 писем: ответы, архив, задачи',
+    steps: ['Читаю входящие за 3 дня', 'Сортирую: ответить / архив / задача', 'Пишу черновики ответов', 'Создаю задачи из писем', 'Показываю, что осталось нажать'] },
+  { id: 'report', icon: '📊', name: 'Собрать отчёт из Notion и Drive', desc: 'Найдёт материалы и сделает выжимку',
+    steps: ['Ищу документы за месяц', 'Вытаскиваю ключевые цифры', 'Сравниваю с прошлым периодом', 'Собираю отчёт в 1 страницу', 'Сохраняю и отправляю в Slack'] },
+  { id: 'trip', icon: '✈️', name: 'Собрать поездку на выходные', desc: 'Билеты, отель, маршрут, бюджет',
+    steps: ['Определяю направления по бюджету', 'Ищу билеты и отели', 'Собираю маршрут на 2 дня', 'Считаю итоговую стоимость', 'Готовлю план в календарь'] },
+  { id: 'learn', icon: '🎓', name: 'Сделать учебный план', desc: 'Навык за 30 дней, по 30 минут в день',
+    steps: ['Оцениваю текущий уровень', 'Подбираю 3 источника', 'Строю план на 30 дней', 'Добавляю напоминания', 'Показываю первый урок'] },
+];
+function vAgent() {
+  return `
+  <div class="hero" style="padding:18px">
+    <h1 style="font-size:21px">🤖 <em>Агенты</em></h1>
+    <p>Ставлю задачу — делаю по шагам. Ты видишь каждый шаг и можешь остановить в любой момент.</p>
+  </div>
+  <div id="agentRun"></div>
+  <div class="h2">Готовые задачи</div>
+  ${AGENTS.map(a => `<div class="agent-card" onclick="runAgent('${a.id}')"><div class="ic">${a.icon}</div><div><b>${esc(a.name)}</b><p>${esc(a.desc)}</p></div></div>`).join('')}
+  <p class="muted" style="text-align:center;padding:14px 16px 0">В демо шаги имитируются. С реальным API — выполняются через инструменты.</p>`;
+}
+async function runAgent(id) {
+  if (agentRunning) return toast('Агент уже работает');
+  const a = AGENTS.find(x => x.id === id); if (!a) return;
+  agentRunning = true; agentAbort = false; haptic(20);
+  go('agent');
+  const box = $('#agentRun');
+  box.innerHTML = `
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
+        <div style="font-size:24px">${a.icon}</div>
+        <div style="flex:1"><b style="font-size:14px">${esc(a.name)}</b><div class="muted">агент работает…</div></div>
+        <button class="btn ghost" style="padding:8px 12px;font-size:12px" onclick="stopAgent()">Стоп</button>
+      </div>
+      <div class="steps">${a.steps.map((s, i) => `<div class="step" id="st_${id}_${i}"><span class="bul">○</span><span>${esc(s)}</span></div>`).join('')}</div>
+      <div class="progress"><i id="pr_${id}"></i></div>
+    </div>`;
+  $("#main").scrollTop = 0;
+  for (let i = 0; i < a.steps.length; i++) {
+    if (agentAbort) break;
+    const el = document.getElementById(`st_${id}_${i}`);
+    if (el) { el.className = 'step now'; el.querySelector('.bul').textContent = '◐'; }
+    const pr = document.getElementById(`pr_${id}`); if (pr) pr.style.width = Math.round(((i) / a.steps.length) * 100) + '%';
+    await sleep(750 + Math.random() * 550);
+    if (agentAbort) break;
+    if (el) { el.className = 'step done'; el.querySelector('.bul').textContent = '✓'; }
+    const pr2 = document.getElementById(`pr_${id}`); if (pr2) pr2.style.width = Math.round(((i + 1) / a.steps.length) * 100) + '%';
+  }
+  const done = !agentAbort;
+  agentRunning = false;
+  state.stats.agents++; save();
+  if (done) {
+    haptic([15, 30, 15]);
+    const extra = box.querySelector('.card');
+    if (extra) {
+      const m = extra.querySelector('.muted'); if (m) m.textContent = 'готово за ' + (a.steps.length * 0.9).toFixed(1) + ' с';
+      extra.insertAdjacentHTML('beforeend', `<div style="margin-top:12px;padding:12px;border-radius:14px;background:rgba(46,255,139,.1);border:1px solid rgba(46,255,139,.3);font-size:12.5px;line-height:1.55"><b style="color:#8dffc0">✅ Задача выполнена</b><br>${agentResult(id)}</div><button class="btn wide" style="margin-top:10px" onclick="go('chat');ask('Агент всё сделал — что дальше?')">Обсудить результат</button>`);
+    }
+    toast('Агент закончил ✅');
+  } else {
+    toast('Остановлено');
+  }
+}
+function agentResult(id) {
+  return {
+    buy: 'iPhone 17 Pro 256 ГБ куплен за <b>106 000 ₽</b> (промокод −3 990 ₽).<br>Трек: RU-2026-8841 · доставка завтра до 14:00.',
+    book: 'Столик на 19:00, 2 гостя, у окна.<br>Депозит не нужен · подтверждение пришло на почту · добавлено в календарь.',
+    mail: '10 писем: 6 черновиков готовы, 3 в архив, 1 задача в календарь.<br>Осталось нажать «Отправить».',
+    report: 'Отчёт на 1 страницу собран: выручка +18%, отток −2%.<br>Сохранён в Drive и отправлен в #general.',
+    trip: 'Поездка готова: билеты 8 400 ₽, отель 11 200 ₽, маршрут на 2 дня.<br>Итого 19 600 ₽ · всё в календаре.',
+    learn: 'План на 30 дней готов: 30 уроков по 30 минут.<br>Первый урок открыт, напоминание на 19:00.',
+  }[id] || 'Готово.';
+}
+function stopAgent() { agentAbort = true; toast('Останавливаю…'); }
+
+/* --- ЭКОСИСТЕМА --- */
+function vEco() {
+  const on = Object.values(state.apps).filter(Boolean).length;
+  return `
+  <div class="h2">◎ Экосистема <small>${on} из 8 активно</small></div>
+  <div class="card" style="margin-bottom:12px">
+    <p class="muted">Подключённые сервисы дают ПУЛЬСу контекст: почту, календарь, файлы, задачи. Всё локально — данные не покидают телефон.</p>
+  </div>
+  <div class="card">
+    ${Object.keys(state.apps).map(k => `<div class="app-line"><div class="app-ic">${APP_ICON[k]}</div><div><b>${APP_NAME[k]}</b><p>${state.apps[k] ? 'подключено · синхронизация' : 'нажми, чтобы подключить'}</p></div><div class="switch ${state.apps[k] ? 'on' : ''}" onclick="toggleApp('${k}')"><i></i></div></div>`).join('')}
+  </div>
+  <div class="h2">🛠 Что это даёт</div>
+  <div class="grid2">
+    <div class="tile"><div class="ico">✉️</div><b>Почта</b><p>Черновики и разбор входящих</p></div>
+    <div class="tile"><div class="ico">📅</div><b>Календарь</b><p>Планы и напоминания</p></div>
+    <div class="tile"><div class="ico">📁</div><b>Файлы</b><p>Поиск по документам</p></div>
+    <div class="tile"><div class="ico">💬</div><b>Команда</b><p>Отчёты в Slack</p></div>
+  </div>`;
+}
+function toggleApp(k) { state.apps[k] = !state.apps[k]; save(); haptic(); render(); toast((state.apps[k] ? 'Подключено: ' : 'Отключено: ') + APP_NAME[k]); }
+
+/* --- Я (память, навыки, настройки) --- */
+function vMe() {
+  return `
+  <div class="h2">🧠 Память <small>${state.memory.length}</small></div>
+  <div class="card">
+    ${state.memory.map(m => `<div class="mem"><span class="mtag">${esc(m.tag)}</span><span>${esc(m.text)}</span><button class="del" onclick="delMem('${m.id}')">✕</button></div>`).join('') || '<p class="muted">Пока пусто. Скажи «запомни, что…»</p>'}
+    <div style="display:flex;gap:7px;margin-top:12px">
+      <input class="field" id="memInput" placeholder="Что запомнить?" style="margin-top:0">
+      <button class="btn" onclick="addMem()">+</button>
+    </div>
+  </div>
+
+  <div class="h2">🧩 Навыки <small>${state.skills.length}</small></div>
+  <div class="grid2">
+    ${state.skills.map(s => `<div class="tile" onclick="runSkill('${s.id}')"><div class="ico">${s.icon}</div><b>${esc(s.name)}</b><p>${esc(s.desc)}</p></div>`).join('')}
+  </div>
+
+  <div class="h2">⚙️ Настройки AI</div>
+  <div class="card">
+    <div class="set"><div>Провайдер<small>Куда идут запросы</small></div>
+      <select class="field" style="width:auto;margin:0" onchange="state.provider=this.value;save();toast('Провайдер: '+this.value)">
+        <option value="openrouter" ${state.provider === 'openrouter' ? 'selected' : ''}>OpenRouter</option>
+        <option value="openai" ${state.provider === 'openai' ? 'selected' : ''}>OpenAI</option>
+      </select></div>
+    <div class="set"><div>Модель</div></div>
+    <input class="field" value="${esc(state.model)}" onchange="state.model=this.value;save();toast('Модель обновлена')">
+    <div class="set" style="margin-top:8px"><div>API-ключ<small>Вставь свой ключ — и ПУЛЬС начнёт думать по-настоящему. Хранится только у тебя.</small></div></div>
+    <input class="field" type="password" id="keyInput" placeholder="sk-..." value="${esc(state.apiKey)}">
+    <button class="btn wide" style="margin-top:10px" onclick="saveKey()">${state.apiKey ? 'Обновить ключ' : 'Подключить реальный AI'}</button>
+    <button class="btn ghost wide" style="margin-top:7px" onclick="state.apiKey='';save();render();toast('Ключ удалён')">Удалить ключ</button>
+  </div>
+
+  <div class="h2">📱 Приложение</div>
+  <div class="card">
+    <div class="set"><div>Установить на телефон<small>Как иконка, без браузера</small></div><button class="btn ghost" style="padding:9px 13px" onclick="installPWA()">Установить</button></div>
+    <div class="set"><div>Вибро-отклик</div><div class="switch ${state.voice ? 'on' : ''}" onclick="state.voice=!state.voice;save();render()"><i></i></div></div>
+    <div class="set"><div>Сбросить демо<small>Очистит память и историю</small></div><button class="btn ghost" style="padding:9px 13px" onclick="resetAll()">Сброс</button></div>
+  </div>
+  <p class="muted" style="text-align:center;padding:16px 0 0">ПУЛЬС v3.0 · прототип<br>AI-браузер нового поколения</p>`;
+}
+function addMem() {
+  const v = $('#memInput').value.trim(); if (!v) return;
+  state.memory.push({ id: uid(), text: v, tag: 'факт' }); save(); render(); toast('Запомнил ✅');
+}
+function delMem(id) { state.memory = state.memory.filter(m => m.id !== id); save(); render(); }
+function saveKey() {
+  const v = $('#keyInput').value.trim();
+  if (!v) return toast('Вставь ключ');
+  state.apiKey = v; save(); render(); toast('Ключ сохранён — теперь отвечаю по-настоящему 🚀');
+}
+function resetAll() {
+  localStorage.removeItem(LS); location.reload();
+}
+
+/* ============================================================
+   ДЕЙСТВИЯ
+   ============================================================ */
+function go(v) { view = v; render(); haptic(); }
+function setMode(m) { state.mode = m; save(); render(); }
+
+function runSkill(id) {
+  const map = {
+    sum: 'Суммаризируй главное за сегодня',
+    shop: 'Сравни цены на iPhone 17 Pro',
+    mail: 'Сделай черновики ответов на почту',
+    meet: 'Подготовь досье к встрече в 11:00',
+    study: 'Объясни как работает нейросеть простыми словами',
+    code: 'Напиши функцию на JavaScript',
+  };
+  ask(map[id] || 'Помоги');
+}
+async function ask(text) {
+  if (view !== 'chat') go('chat');
+  state.thread.push({ role: 'user', text });
+  state.stats.asks++; save();
+  render();
+  const box = $('#chatbox');
+  const node = document.createElement('div');
+  node.className = 'msg ai';
+  node.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+  box.appendChild(node);
+  scrollChat();
+
+  if (state.apiKey && state.mode !== 'agent') {
+    try {
+      const hist = state.thread.filter(m => m.role === 'user' || m.role === 'ai').slice(-8)
+        .map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.role === 'ai' ? (m.raw || m.text || '') : m.text }));
+      const full = await realAI(hist, t => { node.innerHTML = mdLite(t); scrollChat(); });
+      state.thread.push({ role: 'ai', html: mdLite(full), raw: full, src: ['real-ai'] });
+      save(); render(); return;
+    } catch (e) {
+      node.className = 'msg ai err';
+      node.innerHTML = `⚠️ <b>Не смог достучаться до AI</b><br>${esc(e.message)}<br><br>Проверь ключ и модель в разделе «Я». Пока отвечу локально:`;
+      await sleep(500);
+      state.thread.push({ role: 'err', html: `⚠️ Ключ не сработал: ${esc(e.message)}` });
+      setTimeout(() => { const r = brain(text); state.thread.push({ role: 'ai', html: r.html, src: r.src }); save(); render(); }, 700);
+      return;
+    }
+  }
+
+  const delay = state.mode === 'deep' ? 1400 : 800;
+  await sleep(delay);
+  if (state.mode === 'agent' && !agentRunning) {
+    node.innerHTML = '🤖 Режим агента: подбираю сценарий…';
+    await sleep(500);
+    state.thread.pop();
+    save(); render();
+    go('agent');
+    const guess = /куп|цен|iphone|наушник/.test(text.toLowerCase()) ? 'buy'
+      : /бронь|столик|ресторан/.test(text.toLowerCase()) ? 'book'
+      : /почт|письм|mail/.test(text.toLowerCase()) ? 'mail'
+      : /отчёт|отчет|notion|drive/.test(text.toLowerCase()) ? 'report'
+      : /поездк|билет|отел|отпуск/.test(text.toLowerCase()) ? 'trip' : 'learn';
+    setTimeout(() => runAgent(guess), 300);
+    return;
+  }
+  const r = brain(text);
+  state.thread.push({ role: 'ai', html: r.html, src: r.src });
+  save(); render();
+}
+
+/* адресная строка */
+function doSearch() {
+  const v = $('#addr').value.trim(); if (!v) return;
+  $('#addr').value = '';
+  if (/^(https?:\/\/|www\.)/.test(v) || /^[\w-]+\.(ru|com|io|ai|org|net)/.test(v)) {
+    toast('Открываю ' + v);
+    ask('Что главного на странице ' + v + '?');
+  } else ask(v);
+}
+
+/* голос */
+function voice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return toast('Голос не поддерживается — печатай 🙂');
+  const r = new SR();
+  r.lang = 'ru-RU'; r.interimResults = false; r.maxAlternatives = 1;
+  toast('🎤 Говори…', 4000);
+  r.onresult = e => { const t = e.results[0][0].transcript; $('#addr').value = t; ask(t); $('#addr').value = ''; };
+  r.onerror = () => toast('Не расслышал');
+  r.start();
+}
+
+/* PWA */
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; });
+async function installPWA() {
+  if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; return; }
+  toast('На iPhone: «Поделиться» → «На экран Домой»', 4000);
+}
+
+/* onboarding */
+function splash() {
+  const el = document.createElement('div');
+  el.className = 'splash';
+  el.innerHTML = `
+    <div class="big">◉</div>
+    <h1>ПУЛЬС<br><em>AI-браузер</em></h1>
+    <p>Не ищи ссылки — получай ответ.<br>И пусть он сделает всё сам.</p>
+    <div class="feat">
+      <div><span>🔎</span>Поиск с источниками прямо в строке</div>
+      <div><span>🤖</span>Агент: купит, забронирует, отправит</div>
+      <div><span>🧠</span>Помнит тебя и подстраивается</div>
+      <div><span>🌐</span>Экосистема: почта, календарь, файлы</div>
+    </div>
+    <button class="btn wide" style="padding:15px" onclick="startApp()">Попробовать 🚀</button>`;
+  document.body.appendChild(el);
+  el.style.position = 'fixed';
+}
+function startApp() {
+  state.onboarded = true; save();
+  const el = $('.splash'); if (el) { el.style.transition = '.4s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 400); }
+  view = 'home'; render(); haptic(20);
+}
+
+/* ============================================================
+   ИНИТ
+   ============================================================ */
+function afterRender() {
+  const ta = $('#input');
+  if (ta) {
+    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 104) + 'px'; });
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+  }
+}
+function send() {
+  const ta = $('#input'); if (!ta) return;
+  const v = ta.value.trim(); if (!v) return;
+  ta.value = ''; ta.style.height = 'auto';
+  ask(v);
+}
+function init() {
+  $('#main').innerHTML = '<div id="mainInner"></div>';
+  $$('.bnav button').forEach(b => b.onclick = () => go(b.dataset.id));
+  $('#sendBtn').onclick = send;
+  $('#goBtn').onclick = doSearch;
+  $('#micBtn').onclick = voice;
+  $('#addr').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+  if (!state.onboarded) splash(); else render();
+  
+}
+document.addEventListener('DOMContentLoaded', init);
+
+</script>
+</body>
+</html>
