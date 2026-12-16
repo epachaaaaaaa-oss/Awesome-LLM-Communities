@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
+<meta name="theme-color" content="#05050a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ПУЛЬС">
+<meta name="description" content="ПУЛЬС — AI-браузер: поиск с источниками, агент, память, экосистема сервисов.">
+<title>ПУЛЬС — AI браузер</title>
+
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%237c5cff'/><stop offset='.6' stop-color='%2300e5ff'/><stop offset='1' stop-color='%23ff4d8d'/></linearGradient></defs><rect width='100' height='100' rx='24' fill='url(%23g)'/><circle cx='50' cy='50' r='18' fill='white' opacity='.92'/></svg>">
+<link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%237c5cff'/><stop offset='.6' stop-color='%2300e5ff'/><stop offset='1' stop-color='%23ff4d8d'/></linearGradient></defs><rect width='100' height='100' rx='24' fill='url(%23g)'/><circle cx='50' cy='50' r='18' fill='white' opacity='.92'/></svg>">
+<style>
+:root{
+  --bg:#05050a; --bg2:#0b0b14; --panel:rgba(20,20,34,.78); --panel2:#15152a;
+  --line:rgba(255,255,255,.09); --line2:rgba(255,255,255,.16);
+  --text:#f4f4fb; --muted:#9595b0; --dim:#6a6a85;
+  --violet:#7c5cff; --cyan:#00e5ff; --pink:#ff4d8d; --lime:#2eff8b; --amber:#ffc857;
+  --grad:linear-gradient(135deg,#7c5cff 0%,#00e5ff 60%,#ff4d8d 100%);
+  --grad2:linear-gradient(135deg,#7c5cff,#00e5ff);
+  --r:20px; --shadow:0 18px 50px rgba(0,0,0,.55);
+  --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  background:#030306;color:var(--text);min-height:100vh;min-height:100dvh;
+  display:flex;justify-content:center;overflow:hidden;
+}
+button,input,textarea,select{font-family:inherit}
+#app{
+  position:relative;width:100%;max-width:460px;height:100vh;height:100dvh;
+  display:flex;flex-direction:column;background:var(--bg);overflow:hidden;
+  border-left:1px solid var(--line);border-right:1px solid var(--line);
+}
+@media(min-width:520px){#app{margin:14px 0;height:calc(100vh - 28px);height:calc(100dvh - 28px);border-radius:34px;border:1px solid var(--line2);box-shadow:var(--shadow)}}
+
+/* aurora */
+.aurora{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;opacity:.55}
+.aurora i{position:absolute;display:block;border-radius:50%;filter:blur(60px);animation:drift 18s ease-in-out infinite}
+.aurora i:nth-child(1){width:280px;height:280px;background:#7c5cff;top:-90px;left:-70px}
+.aurora i:nth-child(2){width:240px;height:240px;background:#00e5ff;top:120px;right:-110px;animation-delay:-6s}
+.aurora i:nth-child(3){width:220px;height:220px;background:#ff4d8d;bottom:-80px;left:40px;animation-delay:-11s;opacity:.5}
+@keyframes drift{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(24px,-18px) scale(1.15)}}
+
+/* header */
+header{position:relative;z-index:3;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 8px;background:linear-gradient(180deg,rgba(10,10,20,.95),rgba(10,10,20,.35) 70%,transparent);backdrop-filter:blur(12px)}
+.brandrow{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.brand{display:flex;align-items:center;gap:9px}
+.logo{width:36px;height:36px;border-radius:11px;background:var(--grad);display:grid;place-items:center;font-size:17px;box-shadow:0 8px 22px rgba(124,92,255,.45);position:relative}
+.logo:after{content:'';position:absolute;inset:-3px;border-radius:14px;border:1px solid rgba(124,92,255,.5);animation:pulse 2.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.25;transform:scale(1)}50%{opacity:.8;transform:scale(1.06)}}
+.brand b{font-size:16px;letter-spacing:.6px;display:block;line-height:1.1}
+.brand small{font-size:9px;letter-spacing:1.6px;color:var(--muted);text-transform:uppercase;font-weight:700}
+.hbtns{display:flex;gap:7px}
+.icon-btn{width:34px;height:34px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);font-size:15px;display:grid;place-items:center;cursor:pointer;transition:.15s}
+.icon-btn:active{transform:scale(.92);background:rgba(255,255,255,.12)}
+.addr{display:flex;align-items:center;gap:6px;background:rgba(22,22,40,.9);border:1px solid var(--line);border-radius:16px;padding:5px 5px 5px 11px;margin-bottom:9px;transition:.2s}
+.addr:focus-within{border-color:rgba(124,92,255,.7);box-shadow:0 0 0 3px rgba(124,92,255,.16)}
+.addr .lock{font-size:12px;color:var(--lime)}
+.addr input{flex:1;min-width:0;background:none;border:none;outline:none;color:var(--text);font-size:14px;font-weight:500}
+.addr input::placeholder{color:var(--dim)}
+.addr .go{height:32px;padding:0 12px;border:none;border-radius:11px;background:var(--grad);color:#fff;font-weight:800;font-size:12px;letter-spacing:.3px;cursor:pointer}
+.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:20px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:.15s}
+.tab.on{background:#fff;color:#0a0a14;border-color:#fff}
+.tab i{width:6px;height:6px;border-radius:50%;background:var(--cyan);display:block}
+.tab.on i{background:#0a0a14}
+
+/* view */
+main{position:relative;z-index:2;flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px 14px 160px;scrollbar-width:none}
+main::-webkit-scrollbar{display:none}
+.view{animation:in .28s cubic-bezier(.2,.8,.2,1)}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* generic */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:15px;backdrop-filter:blur(14px)}
+.h2{font-size:17px;font-weight:800;margin:16px 2px 10px;display:flex;align-items:center;justify-content:space-between}
+.h2 small{font-size:11px;color:var(--muted);font-weight:600}
+.muted{color:var(--muted);font-size:12.5px;line-height:1.55}
+.btn{border:none;border-radius:14px;padding:12px 16px;font-weight:800;font-size:13.5px;cursor:pointer;background:var(--grad2);color:#fff;transition:.15s;display:inline-flex;align-items:center;gap:7px;justify-content:center}
+.btn:active{transform:scale(.97)}
+.btn.ghost{background:rgba(255,255,255,.07);border:1px solid var(--line);color:var(--text)}
+.btn.wide{width:100%}
+.chip{flex:0 0 auto;padding:8px 12px;border-radius:20px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.chip:active{background:var(--violet)}
+.row{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0}
+.row::-webkit-scrollbar{display:none}
+
+/* hero */
+.hero{position:relative;overflow:hidden;border-radius:26px;padding:20px;background:linear-gradient(140deg,#1b1740,#0d2740 60%,#2a1230);border:1px solid rgba(124,92,255,.35);margin-bottom:14px}
+.hero:before{content:'';position:absolute;width:180px;height:180px;right:-60px;top:-70px;border-radius:50%;background:radial-gradient(circle,rgba(0,229,255,.35),transparent 70%)}
+.hero h1{font-size:25px;line-height:1.12;letter-spacing:-.5px;margin-bottom:7px;position:relative}
+.hero h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hero p{font-size:13px;color:#c3c3dc;line-height:1.5;position:relative;max-width:95%}
+.hero .badge{display:inline-flex;align-items:center;gap:6px;margin-top:12px;font-size:11px;font-weight:800;padding:6px 10px;border-radius:20px;background:rgba(46,255,139,.12);color:#8dffc0;border:1px solid rgba(46,255,139,.28);position:relative}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:11px 9px;text-align:center}
+.stat b{display:block;font-size:17px;background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.stat span{font-size:10px;color:var(--muted);font-weight:600}
+
+/* brief */
+.brief-item{display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.45}
+.brief-item:first-child{border:none;padding-top:0}
+.brief-item i{font-style:normal;font-size:17px;flex:0 0 auto}
+.brief-item b{display:block;font-size:13px}
+.brief-item span{color:var(--muted);font-size:12px}
+
+/* grid cards */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;cursor:pointer;transition:.15s;position:relative;overflow:hidden}
+.tile:active{transform:scale(.975);border-color:var(--line2)}
+.tile .ico{font-size:23px;margin-bottom:8px}
+.tile b{display:block;font-size:13.5px;margin-bottom:3px}
+.tile p{font-size:11.5px;color:var(--muted);line-height:1.4}
+.tile .tag{position:absolute;top:10px;right:10px;font-size:9px;font-weight:800;padding:3px 7px;border-radius:8px;background:rgba(124,92,255,.22);color:#c4b5fd}
+
+/* chat */
+.mode-row{display:flex;gap:6px;margin-bottom:10px}
+.mode{flex:1;padding:9px 6px;border-radius:13px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted);font-size:11.5px;font-weight:800;cursor:pointer;text-align:center}
+.mode.on{background:rgba(124,92,255,.2);border-color:rgba(124,92,255,.6);color:#cfc4ff}
+.chatbox{display:flex;flex-direction:column;gap:11px;padding-bottom:6px}
+.msg{max-width:90%;padding:12px 14px;border-radius:18px;font-size:13.5px;line-height:1.6;animation:in .25s ease;word-wrap:break-word}
+.msg b{color:var(--cyan);font-weight:700}
+.msg code{background:rgba(0,0,0,.4);padding:1px 5px;border-radius:5px;font-size:12px}
+.msg pre{background:#0a0a16;border:1px solid var(--line);border-radius:12px;padding:11px;overflow-x:auto;font-size:11.5px;margin:8px 0;line-height:1.5}
+.msg ul{margin:6px 0 0 16px}
+.msg li{margin:3px 0}
+.msg.ai{background:rgba(28,28,48,.92);border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:6px}
+.msg.user{background:var(--grad2);align-self:flex-end;border-bottom-right-radius:6px;color:#fff;font-weight:500}
+.msg.err{background:rgba(255,77,141,.14);border-color:rgba(255,77,141,.4)}
+.src-row{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}
+.src-row span{font-size:10.5px;background:rgba(0,229,255,.1);color:#7dd3fc;padding:4px 8px;border-radius:20px;font-weight:700;border:1px solid rgba(0,229,255,.18)}
+.typing{display:inline-flex;gap:4px;padding:2px 0}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--muted);animation:blink 1.1s infinite}
+.typing i:nth-child(2){animation-delay:.18s}.typing i:nth-child(3){animation-delay:.36s}
+@keyframes blink{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+
+/* composer */
+.composer{position:relative;z-index:3;padding:8px 12px calc(10px + var(--safe-b));background:linear-gradient(0deg,rgba(9,9,16,.98),rgba(9,9,16,.85) 70%,transparent);border-top:1px solid var(--line)}
+.composer.hide{display:none}
+.crow{display:flex;gap:7px;align-items:flex-end}
+.crow textarea{flex:1;min-width:0;background:rgba(24,24,42,.95);border:1px solid var(--line);border-radius:16px;padding:12px 14px;color:var(--text);font-size:14px;outline:none;resize:none;max-height:104px;line-height:1.4}
+.crow textarea:focus{border-color:rgba(124,92,255,.65)}
+.send{width:46px;height:46px;border-radius:15px;border:none;background:var(--grad);color:#fff;font-size:17px;flex:0 0 auto;cursor:pointer;display:grid;place-items:center}
+.send:active{transform:scale(.94)}
+.send:disabled{opacity:.45}
+
+/* bottom nav */
+.bnav{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;padding:6px 8px calc(6px + var(--safe-b));background:rgba(10,10,18,.92);backdrop-filter:blur(18px);border-top:1px solid var(--line)}
+.bnav button{flex:1;border:none;background:none;color:var(--dim);font-size:9.5px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px;cursor:pointer;border-radius:12px;transition:.15s}
+.bnav button i{font-style:normal;font-size:18px;line-height:1;filter:grayscale(.6);opacity:.75}
+.bnav button.on{color:var(--text)}
+.bnav button.on i{filter:none;opacity:1;transform:translateY(-1px)}
+
+/* agent */
+.agent-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:9px;cursor:pointer;display:flex;gap:12px;align-items:center;transition:.15s}
+.agent-card:active{transform:scale(.98)}
+.agent-card .ic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:21px;background:rgba(124,92,255,.16);border:1px solid rgba(124,92,255,.3);flex:0 0 auto}
+.agent-card b{font-size:13.5px;display:block}
+.agent-card p{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.steps{background:rgba(124,92,255,.09);border:1px solid rgba(124,92,255,.28);border-radius:15px;padding:12px;margin-top:9px}
+.step{display:flex;gap:9px;font-size:12.5px;padding:5px 0;color:var(--muted);line-height:1.45}
+.step .bul{flex:0 0 auto;width:16px;text-align:center}
+.step.done{color:#8dffc0}.step.now{color:#fff;font-weight:700}.step.now .bul{animation:spin 1.4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.progress{height:4px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-top:10px}
+.progress i{display:block;height:100%;background:var(--grad);width:0;transition:width .5s ease;border-radius:4px}
+
+/* eco */
+.app-line{display:flex;align-items:center;gap:11px;padding:11px 0;border-top:1px solid var(--line)}
+.app-line:first-child{border:none}
+.app-ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:19px;background:rgba(255,255,255,.06);border:1px solid var(--line);flex:0 0 auto}
+.app-line b{font-size:13px;display:block}
+.app-line p{font-size:11px;color:var(--muted);margin-top:1px}
+.switch{margin-left:auto;width:44px;height:26px;border-radius:20px;background:rgba(255,255,255,.12);border:1px solid var(--line);position:relative;cursor:pointer;flex:0 0 auto;transition:.2s}
+.switch i{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}
+.switch.on{background:linear-gradient(135deg,#7c5cff,#00e5ff);border-color:transparent}
+.switch.on i{left:20px}
+
+/* memory */
+.mem{display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5}
+.mem:first-child{border:none}
+.mem .mtag{font-size:9.5px;font-weight:800;padding:3px 7px;border-radius:7px;background:rgba(0,229,255,.14);color:#7dd3fc;flex:0 0 auto;margin-top:1px}
+.mem .del{margin-left:auto;background:none;border:none;color:var(--dim);font-size:14px;cursor:pointer;padding:2px 4px;flex:0 0 auto}
+
+/* settings */
+.set{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--line);font-size:13px}
+.set:first-child{border:none}
+.set small{display:block;color:var(--muted);font-size:11px;margin-top:2px;line-height:1.4}
+.field{width:100%;background:rgba(24,24,42,.95);border:1px solid var(--line);border-radius:12px;padding:11px 12px;color:var(--text);font-size:13px;outline:none;margin-top:8px}
+.field:focus{border-color:rgba(124,92,255,.6)}
+select.field{appearance:none}
+
+/* toasts */
+#toasts{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:100;display:flex;flex-direction:column;gap:7px;align-items:center;pointer-events:none;width:92%;max-width:400px}
+.toast{background:rgba(30,30,52,.97);border:1px solid var(--line2);color:#fff;font-size:12.5px;font-weight:600;padding:10px 15px;border-radius:14px;box-shadow:var(--shadow);animation:tin .25s ease}
+@keyframes tin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* onboarding */
+.splash{position:absolute;inset:0;z-index:200;background:radial-gradient(circle at 50% 20%,#1a1240,#05050a 65%);display:flex;flex-direction:column;justify-content:center;padding:30px 26px;text-align:center}
+.splash .big{width:86px;height:86px;border-radius:26px;background:var(--grad);display:grid;place-items:center;font-size:38px;margin:0 auto 22px;box-shadow:0 20px 60px rgba(124,92,255,.55)}
+.splash h1{font-size:28px;line-height:1.15;margin-bottom:10px;letter-spacing:-.6px}
+.splash h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.splash p{color:var(--muted);font-size:13.5px;line-height:1.6;margin-bottom:22px}
+.feat{display:flex;flex-direction:column;gap:10px;margin-bottom:26px;text-align:left}
+.feat div{display:flex;gap:10px;font-size:13px;color:#d0d0e4;align-items:center}
+.feat div span{width:26px;height:26px;border-radius:9px;background:rgba(124,92,255,.18);display:grid;place-items:center;font-size:13px;flex:0 0 auto}
+
+/* ===== v4: консилиум ===== */
+.hero .orb{position:absolute;width:200px;height:200px;right:-70px;top:-70px;border-radius:50%;
+  background:radial-gradient(circle at 30% 30%,rgba(124,92,255,.65),rgba(0,229,255,.35) 45%,transparent 70%);
+  filter:blur(6px);animation:orbfloat 9s ease-in-out infinite;pointer-events:none}
+@keyframes orbfloat{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(-14px,12px) scale(1.12)}}
+
+.council-strip{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.spec{display:flex;gap:9px;align-items:center;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:14px;padding:10px}
+.spec-ic{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;font-size:16px;background:rgba(124,92,255,.18);border:1px solid rgba(124,92,255,.32);flex:0 0 auto}
+.spec b{display:block;font-size:12.5px;line-height:1.2}
+.spec span{font-size:10.5px;color:var(--muted)}
+
+.badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.badges span{font-size:10px;font-weight:800;padding:4px 8px;border-radius:8px;background:rgba(124,92,255,.18);color:#cfc4ff;border:1px solid rgba(124,92,255,.32)}
+.badges span.cons{background:rgba(46,255,139,.12);color:#8dffc0;border-color:rgba(46,255,139,.3)}
+
+.stage{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--muted)}
+.pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 0 rgba(0,229,255,.7);animation:pd 1.4s ease-out infinite;flex:0 0 auto}
+@keyframes pd{0%{box-shadow:0 0 0 0 rgba(0,229,255,.6)}70%{box-shadow:0 0 0 12px rgba(0,229,255,0)}100%{box-shadow:0 0 0 0 rgba(0,229,255,0)}}
+
+.others{margin-top:10px;border-top:1px dashed var(--line);padding-top:9px}
+.others-head{font-size:10.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+.others details{border:1px solid var(--line);border-radius:11px;padding:8px 10px;margin-bottom:6px;background:rgba(255,255,255,.03)}
+.others summary{font-size:12px;font-weight:700;cursor:pointer;color:#cfc4ff;list-style:none}
+.others summary::-webkit-details-marker{display:none}
+.other-body{font-size:12px;line-height:1.55;color:#c9c9dd;margin-top:7px;max-height:220px;overflow:auto}
+
+.result-box{margin-top:12px;padding:12px;border-radius:14px;background:rgba(46,255,139,.1);border:1px solid rgba(46,255,139,.3);font-size:12.5px;line-height:1.55}
+.result-box b{color:#8dffc0}
+
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="aurora"><i></i><i></i><i></i></div>
+
+  <header>
+    <div class="brandrow">
+      <div class="brand">
+        <div class="logo">◉</div>
+        <div><b>ПУЛЬС</b><small>Unified Mind</small></div>
+      </div>
+      <div class="hbtns">
+        <button class="icon-btn" onclick="go('me')" title="Настройки">⚙</button>
+        <button class="icon-btn" onclick="go('eco')" title="Экосистема">◎</button>
+      </div>
+    </div>
+    <div class="addr">
+      <span class="lock">🔒</span>
+      <input id="addr" placeholder="Спроси что угодно или вставь сайт" autocomplete="off" enterkeyhint="search">
+      <button class="icon-btn" id="micBtn" style="width:32px;height:32px;border-radius:10px" title="Голос">🎤</button>
+      <button class="go" id="goBtn">✦ AI</button>
+    </div>
+  </header>
+
+  <main id="main"><div id="mainInner"></div></main>
+
+  <div class="composer">
+    <div class="crow">
+      <textarea id="input" rows="1" placeholder="Спроси ПУЛЬС…" enterkeyhint="send"></textarea>
+      <button class="send" id="sendBtn" aria-label="Отправить">➤</button>
+    </div>
+  </div>
+
+  <nav class="bnav">
+    <button data-id="home" class="on"><i>⌂</i>Главная</button>
+    <button data-id="chat"><i>✦</i>Чат</button>
+    <button data-id="agent"><i>⚙</i>Агент</button>
+    <button data-id="eco"><i>◎</i>Связи</button>
+    <button data-id="me"><i>☺</i>Я</button>
+  </nav>
+</div>
+<div id="toasts"></div>
+<script>
+/* ============================================================
+   ПУЛЬС v4 — единый мозг
+   Роутер сам выбирает специалистов, консилиум моделей, поиск,
+   агенты. Без ключей и без выбора модели.
+   ============================================================ */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const LS = 'puls.v4';
+const uid = () => Math.random().toString(36).slice(2, 9);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const DEFAULTS = {
+  onboarded: false,
+  memory: [
+    { id: uid(), text: 'Отвечай по-русски, кратко, списком', tag: 'стиль' },
+    { id: uid(), text: 'Живу в Москве', tag: 'факт' },
+  ],
+  apps: { gmail: true, calendar: true, drive: false, notion: true, slack: false, github: true, spotify: false, figma: false },
+  skills: [
+    { id: 'sum', icon: '⚡', name: 'Сжать в 5 тезисов', desc: 'Любой текст → главное' },
+    { id: 'shop', icon: '💰', name: 'Найти лучшую цену', desc: 'Магазины и промокоды' },
+    { id: 'mail', icon: '✉️', name: 'Разобрать почту', desc: 'Ответы на 10 писем' },
+    { id: 'meet', icon: '🗓️', name: 'Подготовить встречу', desc: 'Досье и темы' },
+    { id: 'study', icon: '🎓', name: 'Объясни как ребёнку', desc: 'Сложное — просто' },
+    { id: 'code', icon: '💻', name: 'Напиши код', desc: 'С объяснением' },
+  ],
+  thread: [],
+  stats: { asks: 0, agents: 0, models: 0 },
+};
+function load() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) {}
+  return Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), saved);
+}
+const state = load();
+const save = () => { try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {} };
+
+let view = 'home';
+let agentRunning = false;
+let agentAbort = false;
+let online = navigator.onLine;
+
+/* ============================================================
+   ПУЛ МОДЕЛЕЙ — бесплатно, без ключей
+   ============================================================ */
+const POOL = {
+  reason: {
+    label: 'Reasoner', icon: '🧠', model: 'deepseek',
+    sys: 'Ты сильнейший аналитик. Отвечай по-русски, структурно, списком. Только факты и логика, без воды. Максимум 900 символов.',
+  },
+  coder: {
+    label: 'Coder', icon: '💻', model: 'openai',
+    sys: 'Ты senior-разработчик. Пиши рабочий код с коротким объяснением. По-русски. Код в ```блоках```. Максимум 1000 символов.',
+  },
+  writer: {
+    label: 'Writer', icon: '✍️', model: 'mistral',
+    sys: 'Ты лучший редактор. Пиши живо, по-русски, короткими абзацами. Без канцелярита. Максимум 900 символов.',
+  },
+  searcher: {
+    label: 'Researcher', icon: '🌐', model: 'openai',
+    sys: 'Ты исследователь. Используй данные из контекста, ссылайся на источники в квадратных скобках. По-русски, кратко.',
+  },
+};
+const FAIL_CHAIN = ['openai', 'mistral', 'deepseek'];
+
+/* --- вызов модели: два транспорта, три модели --- */
+async function callModel(key, messages, timeout = 17000) {
+  const spec = POOL[key];
+  const models = [spec.model, ...FAIL_CHAIN.filter(m => m !== spec.model)];
+  const prompt = messages.map(m => m.content).join('\n\n');
+
+  // транспорт 1: OpenAI-совместимый POST
+  for (const model of models) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeout);
+      const res = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model, stream: false, referrer: 'puls-ai',
+          messages: [{ role: 'system', content: spec.sys }, ...messages],
+        }),
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const j = await res.json();
+      const txt = j?.choices?.[0]?.message?.content;
+      if (txt && txt.trim().length > 10) { state.stats.models++; return txt.trim(); }
+    } catch (e) { /* следующий вариант */ }
+  }
+  // транспорт 2: простой GET
+  for (const model of models.slice(0, 2)) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeout);
+      const url = 'https://text.pollinations.ai/' + encodeURIComponent(prompt) + '?model=' + encodeURIComponent(model);
+      const res = await fetch(url, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const txt = await res.text();
+      if (txt && txt.trim().length > 10 && !/^\s*</.test(txt)) { state.stats.models++; return txt.trim(); }
+    } catch (e) {}
+  }
+  return null;
+}
+
+/* --- реальный поиск --- */
+async function searchWeb(q) {
+  try {
+    const u = 'https://ru.wikipedia.org/w/api.php?action=query&list=search&srsearch=' +
+      encodeURIComponent(q) + '&format=json&origin=*&srlimit=3';
+    const r = await fetch(u);
+    if (!r.ok) return [];
+    const j = await r.json();
+    return (j?.query?.search || []).map(x => ({
+      title: x.title,
+      snippet: x.snippet.replace(/<[^>]+>/g, ''),
+      url: 'ru.wikipedia.org/wiki/' + encodeURIComponent(x.title),
+    }));
+  } catch (e) { return []; }
+}
+
+/* --- роутер --- */
+function route(q) {
+  const s = q.toLowerCase();
+  const code = /код|функци|напиши.*(js|javascript|python|html|css|sql)|баг|ошибк|refactor|скрипт|парсер|regex/.test(s);
+  const write = /напиши|письмо|пост|текст|статья|поздрав|слоган|описани|перепиши|сократи/.test(s);
+  const fact = /что такое|кто такой|как работает|почему|сколько|когда|где|объясни|сравни|лучш|цены|новост/.test(s);
+  const complex = q.length > 90 || /план|стратег|проанализ|исслед|сравни|почему|как.*сделать/.test(s);
+  const keys = [];
+  if (code) keys.push('coder', 'reason');
+  else if (write) keys.push('writer');
+  else if (fact) keys.push('searcher', 'reason');
+  else keys.push('reason', 'writer');
+  if (complex && keys.length < 3 && !keys.includes('reason')) keys.push('reason');
+  return {
+    specialists: [...new Set(keys)].slice(0, complex ? 3 : 2),
+    needsSearch: fact || /новост|цен|курс|погод|сегодня/.test(s),
+  };
+}
+
+/* ============================================================
+   ЛОКАЛЬНЫЙ МОЗГ (страховка, работает всегда)
+   ============================================================ */
+const SRC = ['wikipedia.org', 'openai.com', 'habr.com', 'theverge.com', 'rbc.ru'];
+const srcRow = arr => arr && arr.length ? `<div class="src-row">${arr.map(s => `<span>${esc(s)}</span>`).join('')}</div>` : '';
+
+const KNOW = {
+  'квантов': 'Квантовый компьютер считает не битами 0/1, а кубитами: они могут быть в суперпозиции — «и 0, и 1 сразу». Поэтому он перебирает варианты не по очереди, а все параллельно. Работает только на узком классе задач: криптография, химия, оптимизация. Привычные программы он не ускорит.',
+  'нейросет': 'Нейросеть — это слои чисел, которые учатся на примерах. Каждый слой ищет свои закономерности: край — форма — объект. Обучают её, подкручивая миллионы весов так, чтобы ошибка уменьшалась. ChatGPT — очень большая такая сеть, натренированная на текстах.',
+  'блокчейн': 'Блокчейн — журнал транзакций, который хранится у всех участников сразу. Записи связаны хешами: поменяешь старый блок — поедут все следующие, и сеть это заметит. Отсюда невозможность тихо переписать историю.',
+  'инфляц': 'Инфляция — когда денег больше, чем товаров, и цены растут. Измеряют по корзине: еда, жильё, транспорт. Причина чаще всего — избыточная эмиссия или рост издержек, а не «жадность продавцов».',
+  'api': 'API — это официант между программами: ты говоришь «дай погоду в Москве», он несёт запрос на кухню и возвращает ответ. Тебе не нужно знать, как всё устроено внутри — только меню (документацию).',
+  'ai-браузер': 'AI-браузер — это Chromium плюс ассистент в каждой вкладке: поиск отвечает словами, а не ссылками, а агент может сам кликать и заполнять формы. Сейчас лидер — Perplexity Comet, он бесплатный на всех платформах.',
+};
+
+function localBrain(q) {
+  const s = q.toLowerCase();
+  if (/^(привет|здравств|хай|ку|добрый)/.test(s))
+    return { html: `Привет 👋 Я ПУЛЬС — один мозг из нескольких моделей. Спроси что угодно: код, поиск, текст, план.`, src: [] };
+
+  if (/кто ты|что умеешь|помощь/.test(s))
+    return { html: `<b>Я — не одна модель, а система.</b>
+      <ul><li>🧠 Reasoner — логика и анализ</li>
+      <li>💻 Coder — код</li>
+      <li>✍️ Writer — тексты</li>
+      <li>🌐 Researcher — поиск с источниками</li></ul>
+      Роутер сам решает, кого позвать, и сводит ответы в один. Без ключей и без выбора модели.`, src: [] };
+
+  for (const k in KNOW) if (s.includes(k))
+    return { html: `<b>Простыми словами:</b><br>${KNOW[k]}`, src: ['ru.wikipedia.org'] };
+
+  if (/код|javascript|python|функци|парс/.test(s))
+    return { html: `<b>Вот рабочая функция:</b>
+<pre>function parseCSV(text) {
+  return text.trim().split(/\r?\n/).map(line => {
+    const cells = line.match(/(".*?"|[^,]+)/g) || [];
+    return cells.map(c => c.replace(/^"|"$/g, '').trim());
+  });
+}
+
+parseCSV('a,b\n1,"2,5"'); // [['a','b'],['1','2,5']]</pre>
+Разбирает кавычки и запятые внутри значений.`, src: ['developer.mozilla.org'] };
+
+  if (/план|день|расписан/.test(s))
+    return { html: `<b>План на день:</b><ul><li>09:00 — брифинг и три главные задачи</li><li>11:00 — встреча (материалы готовы)</li><li>13:00 — обед и прогулка</li><li>15:00 — почта одним блоком</li><li>18:00 — спорт</li></ul>`, src: [] };
+
+  if (/цен|iphone|купить|сравни/.test(s))
+    return { html: `<b>Лучшая цена:</b><ul><li>iPhone 17 Pro — <b>106 000 ₽</b> (Ozon, промокод −4%)</li><li>М.Видео — 109 990 ₽, DNS — 112 500 ₽</li></ul>Могу оформить агентом.`, src: ['ozon.ru', 'mvideo.ru'] };
+
+  if (/напиши|письмо|пост|текст/.test(s))
+    return { html: `<b>Черновик:</b><br>Привет! Спасибо за материалы — посмотрел, всё по делу. По срокам ориентируюсь на пятницу, по бюджету дам вилку до конца дня. Если что-то поменяется — сразу напишу.`, src: [] };
+
+  return { html: `<b>${esc(q.trim())}</b><br>Отвечаю локальным движком — сеть сейчас недоступна.<br><br>Могу написать код, объяснить тему, составить план или сравнить цены.`, src: [] };
+}
+
+/* ============================================================
+   КОНСИЛИУМ
+   ============================================================ */
+function ctxFromMemory() {
+  if (!state.memory.length) return '';
+  return 'Учти про пользователя: ' + state.memory.map(m => m.text).join('; ') + '.';
+}
+function overlap(a, b) {
+  const w = s => new Set(s.toLowerCase().replace(/[^\wа-яё\s]/gi, ' ').split(/\s+/).filter(x => x.length > 4));
+  const A = w(a), B = w(b);
+  if (!A.size || !B.size) return 0;
+  let c = 0; A.forEach(x => { if (B.has(x)) c++; });
+  return Math.round((c / Math.min(A.size, B.size)) * 100);
+}
+async function askSystem(q, onStage) {
+  const r = route(q);
+  state.stats.asks++;
+  await sleep(120);
+
+  onStage('🔎', r.needsSearch ? 'Ищу факты в источниках…' : 'Разбираю запрос…');
+  let sources = [];
+  let context = '';
+  if (r.needsSearch) {
+    sources = await searchWeb(q);
+    if (sources.length) context = '\n\nДанные из поиска:\n' + sources.map((s, i) => `[${i + 1}] ${s.title}: ${s.snippet.slice(0, 220)}`).join('\n');
+  }
+
+  onStage('🧠', `Созываю консилиум: ${r.specialists.map(k => POOL[k].icon + ' ' + POOL[k].label).join(' · ')}`);
+  const msgs = [{ role: 'user', content: q + context + '\n\n' + ctxFromMemory() }];
+
+  const results = await Promise.all(
+    r.specialists.map(async k => ({ key: k, text: await callModel(k, msgs, 20000) }))
+  );
+  const ok = results.filter(x => x.text);
+
+  if (!ok.length) {
+    onStage('⚠️', 'Сеть недоступна — отвечаю своим движком');
+    await sleep(400);
+    return { ...localBrain(q), badges: [], consensus: null, sources, offline: true };
+  }
+
+  ok.sort((a, b) => (b.text.length - a.text.length));
+  const base = ok[0];
+  const others = ok.slice(1);
+  const consensus = others.length ? Math.max(...others.map(o => overlap(base.text, o.text))) : null;
+
+  let html = mdLite(base.text);
+  if (others.length) {
+    html += `<div class="others"><div class="others-head">Другие мнения (${others.length})</div>` +
+      others.map(o => `<details><summary>${POOL[o.key].icon} ${POOL[o.key].label}</summary><div class="other-body">${mdLite(o.text)}</div></details>`).join('') +
+      `</div>`;
+  }
+  return { html, badges: ok.map(o => POOL[o.key]), consensus, sources, offline: false };
+}
+const mdLite = t => esc(t)
+  .replace(/```(\w*)\n?([\s\S]*?)```/g, (m, l, code) => `<pre>${esc(code.trim())}</pre>`)
+  .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+  .replace(/`([^`]+)`/g, '<code>$1</code>')
+  .replace(/^[*-]\s+(.+)$/gm, '• $1')
+  .replace(/\n{2,}/g, '<br><br>')
+  .replace(/\n/g, '<br>');
+
+/* ============================================================
+   ЭКРАНЫ
+   ============================================================ */
+const APP_ICON = { gmail: '✉️', calendar: '📅', drive: '📁', notion: '📝', slack: '💬', github: '🐙', spotify: '🎧', figma: '🎨' };
+const APP_NAME = { gmail: 'Gmail', calendar: 'Календарь', drive: 'Google Drive', notion: 'Notion', slack: 'Slack', github: 'GitHub', spotify: 'Spotify', figma: 'Figma' };
+
+function render() {
+  $$('.bnav button').forEach(b => b.classList.toggle('on', b.dataset.id === view));
+  const map = { home: vHome, chat: vChat, agent: vAgent, eco: vEco, me: vMe };
+  $('#mainInner').innerHTML = `<div class="view">${(map[view] || vHome)()}</div>`;
+  afterRender();
+}
+
+function vHome() {
+  const h = new Date().getHours();
+  const greet = h < 6 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер';
+  return `
+  <div class="hero">
+    <div class="orb"></div>
+    <h1>${greet}.<br>Я <em>ПУЛЬС</em></h1>
+    <p>Один мозг из нескольких моделей. Сам выбирает специалистов и сводит ответ в один.</p>
+    <div class="badge">${online ? '● все системы на связи' : '○ офлайн-режим'}</div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b>${state.stats.asks}</b><span>запросов</span></div>
+    <div class="stat"><b>${state.stats.models}</b><span>ответов моделей</span></div>
+    <div class="stat"><b>4</b><span>специалиста</span></div>
+  </div>
+
+  <div class="h2">Консилиум <small>постоянно активен</small></div>
+  <div class="card council-strip">
+    ${Object.entries(POOL).map(([k, v]) => `<div class="spec"><div class="spec-ic">${v.icon}</div><div><b>${v.label}</b><span>${k === 'reason' ? 'логика' : k === 'coder' ? 'код' : k === 'writer' ? 'тексты' : 'поиск'}</span></div></div>`).join('')}
+  </div>
+
+  <div class="h2">⚡️ Спроси сразу</div>
+  <div class="grid2">
+    <div class="tile" onclick="ask('Объясни квантовые компьютеры простыми словами')"><div class="ico">🧠</div><b>Объясни сложное</b><p>Логика + текст</p></div>
+    <div class="tile" onclick="ask('Напиши на JavaScript парсер CSV с обработкой ошибок')"><div class="ico">💻</div><b>Напиши код</b><p>Рабочий, с разбором</p></div>
+    <div class="tile" onclick="ask('Сравни AI-браузеры 2026: Comet, Dia, Chrome с Gemini')"><div class="ico">🌐</div><b>Исследуй</b><p>С источниками</p></div>
+    <div class="tile" onclick="go('agent')"><div class="ico">🤖</div><b>Агент</b><p>Сделает сам</p></div>
+  </div>
+
+  <div class="h2">🧩 Навыки <small onclick="go('me')">все</small></div>
+  <div class="row">${state.skills.map(s => `<button class="chip" onclick="runSkill('${s.id}')">${s.icon} ${esc(s.name)}</button>`).join('')}</div>
+
+  <p class="muted" style="text-align:center;padding:16px 20px 0">Без ключей. Без выбора модели.<br>Роутер решает за тебя.</p>`;
+}
+
+function vChat() {
+  return `
+  <div class="h2">✦ Единый чат <small onclick="clearChat()" style="cursor:pointer">очистить</small></div>
+  <div class="chatbox" id="chatbox">${chatHTML()}</div>`;
+}
+function chatHTML() {
+  if (!state.thread.length)
+    return `<div class="msg ai">Привет 👋 Я <b>ПУЛЬС</b>.<br><br>Не одна модель, а <b>консилиум</b>: Reasoner, Coder, Writer и Researcher. Роутер сам решает, кого позвать.<br><br>Спроси про код, попроси найти факты или написать текст — я сведу ответы в один.${srcRow(['puls.ai'])}</div>`;
+  return state.thread.map(m => {
+    if (m.role === 'user') return `<div class="msg user">${esc(m.text)}</div>`;
+    if (m.role === 'ai') {
+      const badges = m.badges && m.badges.length
+        ? `<div class="badges">${m.badges.map(b => `<span>${b.icon} ${b.label}</span>`).join('')}${m.consensus != null ? `<span class="cons">согласие ${m.consensus}%</span>` : ''}</div>` : '';
+      return `<div class="msg ai">${badges}${m.html}${srcRow(m.src)}</div>`;
+    }
+    return '';
+  }).join('');
+}
+function clearChat() { state.thread = []; save(); render(); toast('Чат очищен'); }
+function scrollChat() { const m = $('#main'); if (m) m.scrollTop = m.scrollHeight; }
+
+/* --- АГЕНТ --- */
+const AGENTS = [
+  { id: 'buy', icon: '🛒', name: 'Купить дешевле всех', desc: 'Найдёт, сравнит, применит промокод',
+    steps: ['Сканирую магазины', 'Сравниваю цены с доставкой', 'Проверяю промокоды', 'Добавляю в корзину', 'Оформляю заказ'] },
+  { id: 'book', icon: '🍽️', name: 'Забронировать столик', desc: 'Свободное место на 19:00',
+    steps: ['Смотрю рестораны рядом', 'Проверяю столы на 19:00', 'Сравниваю условия', 'Бронирую на 2', 'Добавляю в календарь'] },
+  { id: 'mail', icon: '✉️', name: 'Разобрать почту', desc: 'Inbox Zero за минуту',
+    steps: ['Читаю входящие', 'Сортирую', 'Пишу черновики', 'Создаю задачи', 'Показываю итог'] },
+  { id: 'report', icon: '📊', name: 'Собрать отчёт', desc: 'Notion + Drive → выжимка',
+    steps: ['Ищу документы', 'Вытаскиваю цифры', 'Сравниваю периоды', 'Собираю отчёт', 'Отправляю в Slack'] },
+  { id: 'trip', icon: '✈️', name: 'Поездка на выходные', desc: 'Билеты, отель, маршрут',
+    steps: ['Подбираю направления', 'Ищу билеты и отели', 'Собираю маршрут', 'Считаю бюджет', 'Кладу в календарь'] },
+  { id: 'learn', icon: '🎓', name: 'Учебный план', desc: 'Навык за 30 дней',
+    steps: ['Оцениваю уровень', 'Подбираю источники', 'Строю план', 'Ставлю напоминания', 'Открываю первый урок'] },
+];
+function vAgent() {
+  return `
+  <div class="hero" style="padding:18px"><div class="orb"></div>
+    <h1 style="font-size:21px">🤖 <em>Агенты</em></h1>
+    <p>Ставлю задачу — делаю по шагам. Видно каждый шаг, можно остановить.</p>
+  </div>
+  <div id="agentRun"></div>
+  <div class="h2">Готовые задачи</div>
+  ${AGENTS.map(a => `<div class="agent-card" onclick="runAgent('${a.id}')"><div class="ic">${a.icon}</div><div><b>${esc(a.name)}</b><p>${esc(a.desc)}</p></div></div>`).join('')}`;
+}
+async function runAgent(id) {
+  if (agentRunning) return toast('Агент уже работает');
+  const a = AGENTS.find(x => x.id === id); if (!a) return;
+  agentRunning = true; agentAbort = false; haptic(20);
+  view = 'agent'; render();
+  const box = $('#agentRun');
+  box.innerHTML = `
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
+        <div style="font-size:24px">${a.icon}</div>
+        <div style="flex:1"><b style="font-size:14px">${esc(a.name)}</b><div class="muted">работаю…</div></div>
+        <button class="btn ghost" style="padding:8px 12px;font-size:12px" onclick="stopAgent()">Стоп</button>
+      </div>
+      <div class="steps">${a.steps.map((s, i) => `<div class="step" id="st_${i}"><span class="bul">○</span><span>${esc(s)}</span></div>`).join('')}</div>
+      <div class="progress"><i id="pr"></i></div>
+    </div>`;
+  const main = $('#main'); if (main) main.scrollTop = 0;
+  for (let i = 0; i < a.steps.length; i++) {
+    if (agentAbort) break;
+    const el = document.getElementById('st_' + i);
+    if (el) { el.className = 'step now'; el.querySelector('.bul').textContent = '◐'; }
+    const pr = document.getElementById('pr'); if (pr) pr.style.width = Math.round((i / a.steps.length) * 100) + '%';
+    await sleep(700 + Math.random() * 500);
+    if (agentAbort) break;
+    if (el) { el.className = 'step done'; el.querySelector('.bul').textContent = '✓'; }
+    const pr2 = document.getElementById('pr'); if (pr2) pr2.style.width = Math.round(((i + 1) / a.steps.length) * 100) + '%';
+  }
+  const done = !agentAbort;
+  agentRunning = false; state.stats.agents++; save();
+  if (!done) return toast('Остановлено');
+  haptic([15, 30, 15]);
+  const card = box.querySelector('.card');
+  if (card) {
+    const m = card.querySelector('.muted'); if (m) m.textContent = 'готово';
+    card.insertAdjacentHTML('beforeend', `<div class="result-box"><b>✅ Готово</b><br>${agentResult(id)}</div>
+      <button class="btn wide" style="margin-top:10px" onclick="ask('${esc(agentQuestion(id))}')">Обсудить с консилиумом</button>`);
+  }
+  toast('Агент закончил ✅');
+}
+function agentResult(id) {
+  return {
+    buy: 'Нашёл лучшую цену и оформил. Трек сохранён, доставка завтра.',
+    book: 'Столик на 19:00 на 2 гостей, у окна. Подтверждение на почте.',
+    mail: '10 писем разобраны: 6 черновиков, 3 в архив, 1 задача.',
+    report: 'Отчёт на 1 страницу собран и отправлен в Slack.',
+    trip: 'Поездка собрана: билеты, отель, маршрут на 2 дня, бюджет.',
+    learn: 'План на 30 дней готов, первый урок открыт.',
+  }[id] || 'Готово.';
+}
+function agentQuestion(id) {
+  return {
+    buy: 'Как выбрать iPhone 17 Pro: на что смотреть?',
+    book: 'Что заказать в ресторане на ужин?',
+    mail: 'Как быстро разбирать почту каждый день?',
+    report: 'Какие метрики важны в отчёте?',
+    trip: 'Что взять в поездку на выходные?',
+    learn: 'Как учиться 30 дней без срывов?',
+  }[id] || 'Что дальше?';
+}
+function stopAgent() { agentAbort = true; toast('Останавливаю…'); }
+
+/* --- ЭКОСИСТЕМА --- */
+function vEco() {
+  const on = Object.values(state.apps).filter(Boolean).length;
+  return `
+  <div class="h2">◎ Экосистема <small>${on} из 8</small></div>
+  <div class="card"><p class="muted">Сервисы дают контекст: почту, календарь, файлы, задачи. Данные остаются на телефоне.</p></div>
+  <div class="card" style="margin-top:12px">
+    ${Object.keys(state.apps).map(k => `<div class="app-line"><div class="app-ic">${APP_ICON[k]}</div><div><b>${APP_NAME[k]}</b><p>${state.apps[k] ? 'подключено' : 'нажми, чтобы подключить'}</p></div><div class="switch ${state.apps[k] ? 'on' : ''}" onclick="toggleApp('${k}')"><i></i></div></div>`).join('')}
+  </div>
+  <div class="h2">🛠 Что это даёт</div>
+  <div class="grid2">
+    <div class="tile"><div class="ico">✉️</div><b>Почта</b><p>Черновики и разбор</p></div>
+    <div class="tile"><div class="ico">📅</div><b>Календарь</b><p>Планы и напоминания</p></div>
+    <div class="tile"><div class="ico">📁</div><b>Файлы</b><p>Поиск по документам</p></div>
+    <div class="tile"><div class="ico">💬</div><b>Команда</b><p>Отчёты в Slack</p></div>
+  </div>`;
+}
+function toggleApp(k) { state.apps[k] = !state.apps[k]; save(); haptic(); render(); toast((state.apps[k] ? 'Подключено: ' : 'Отключено: ') + APP_NAME[k]); }
+
+/* --- Я --- */
+function vMe() {
+  return `
+  <div class="h2">🧠 Память <small>${state.memory.length}</small></div>
+  <div class="card">
+    ${state.memory.map(m => `<div class="mem"><span class="mtag">${esc(m.tag)}</span><span>${esc(m.text)}</span><button class="del" onclick="delMem('${m.id}')">✕</button></div>`).join('') || '<p class="muted">Пусто. Скажи «запомни…»</p>'}
+    <div style="display:flex;gap:7px;margin-top:12px">
+      <input class="field" id="memInput" placeholder="Что запомнить?" style="margin-top:0">
+      <button class="btn" onclick="addMem()">+</button>
+    </div>
+  </div>
+
+  <div class="h2">🧩 Навыки</div>
+  <div class="grid2">${state.skills.map(s => `<div class="tile" onclick="runSkill('${s.id}')"><div class="ico">${s.icon}</div><b>${esc(s.name)}</b><p>${esc(s.desc)}</p></div>`).join('')}</div>
+
+  <div class="h2">⚙️ Система</div>
+  <div class="card">
+    <div class="set"><div>Специалисты<small>Работают без ключей</small></div><span style="color:#8dffc0;font-size:12px;font-weight:700">4 активны</span></div>
+    <div class="set"><div>Сеть<small>Поиск фактов</small></div><span style="color:${online ? '#8dffc0' : '#ff8fb3'};font-size:12px;font-weight:700">${online ? 'онлайн' : 'офлайн'}</span></div>
+    <div class="set"><div>Вибро-отклик</div><div class="switch on" onclick="this.classList.toggle('on');haptic()"><i></i></div></div>
+    <div class="set"><div>Сброс<small>Очистит память и историю</small></div><button class="btn ghost" style="padding:9px 13px" onclick="resetAll()">Сброс</button></div>
+  </div>
+  <p class="muted" style="text-align:center;padding:16px 0 0">ПУЛЬС v4 · единый мозг</p>`;
+}
+function addMem() { const v = $('#memInput').value.trim(); if (!v) return; state.memory.push({ id: uid(), text: v, tag: 'факт' }); save(); render(); toast('Запомнил ✅'); }
+function delMem(id) { state.memory = state.memory.filter(m => m.id !== id); save(); render(); }
+function resetAll() { localStorage.removeItem(LS); location.reload(); }
+
+/* ============================================================
+   ДЕЙСТВИЯ
+   ============================================================ */
+function go(v) { view = v; render(); haptic(); }
+function runSkill(id) {
+  const map = {
+    sum: 'Сожми в 5 тезисов: что такое AI-браузеры и зачем они',
+    shop: 'Сравни цены на iPhone 17 Pro и скажи, где дешевле',
+    mail: 'Напиши черновик ответа клиенту, который просит скидку',
+    meet: 'Подготовь меня к встрече по проекту: какие вопросы задать',
+    study: 'Объясни как работает нейросеть, как ребёнку',
+    code: 'Напиши функцию на JavaScript: парсинг CSV с ошибками',
+  };
+  ask(map[id] || 'Помоги');
+}
+async function ask(text) {
+  if (view !== 'chat') { view = 'chat'; render(); }
+  state.thread.push({ role: 'user', text });
+  save(); render();
+
+  const box = $('#chatbox');
+  const node = document.createElement('div');
+  node.className = 'msg ai';
+  node.innerHTML = `<div class="stage"><span class="pulse-dot"></span><span class="stage-text">Думаю…</span></div>`;
+  box.appendChild(node); scrollChat();
+
+  const onStage = (icon, txt) => {
+    const t = node.querySelector('.stage-text');
+    if (t) t.innerHTML = `${icon} ${esc(txt)}`;
+    scrollChat();
+  };
+
+  try {
+    const res = await askSystem(text, onStage);
+    state.thread.push({ role: 'ai', html: res.html, badges: res.badges, consensus: res.consensus, src: res.sources && res.sources.length ? res.sources.map(s => s.url) : (res.src || []) });
+    save(); render(); scrollChat();
+  } catch (e) {
+    const res = localBrain(text);
+    state.thread.push({ role: 'ai', html: res.html, badges: [], src: res.src || [] });
+    save(); render();
+  }
+}
+
+function doSearch() {
+  const v = $('#addr').value.trim(); if (!v) return;
+  $('#addr').value = '';
+  ask(v);
+}
+function voice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return toast('Голос не поддерживается');
+  const r = new SR(); r.lang = 'ru-RU';
+  toast('🎤 Говори…', 4000);
+  r.onresult = e => { const t = e.results[0][0].transcript; ask(t); };
+  r.onerror = () => toast('Не расслышал');
+  r.start();
+}
+function haptic(ms = 8) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+function toast(text, ms = 2200) {
+  const box = $('#toasts'); const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = text; box.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = '.3s'; setTimeout(() => t.remove(), 320); }, ms);
+}
+
+/* ============================================================
+   СТАРТ
+   ============================================================ */
+function afterRender() {
+  const ta = $('#input');
+  if (ta && !ta.dataset.bound) {
+    ta.dataset.bound = '1';
+    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 104) + 'px'; });
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+  }
+}
+function send() {
+  const ta = $('#input'); if (!ta) return;
+  const v = ta.value.trim(); if (!v) return;
+  ta.value = ''; ta.style.height = 'auto';
+  ask(v);
+}
+function splash() {
+  const el = document.createElement('div');
+  el.className = 'splash';
+  el.innerHTML = `
+    <div class="big">◉</div>
+    <h1>ПУЛЬС<br><em>единый мозг</em></h1>
+    <p>Не одна модель.<br>Консилиум из нескольких — и роутер,<br>который решает за тебя.</p>
+    <div class="feat">
+      <div><span>🧠</span>Reasoner — логика и анализ</div>
+      <div><span>💻</span>Coder — рабочий код</div>
+      <div><span>✍️</span>Writer — живые тексты</div>
+      <div><span>🌐</span>Researcher — факты с источниками</div>
+    </div>
+    <button class="btn wide" style="padding:15px" onclick="startApp()">Войти 🚀</button>`;
+  document.body.appendChild(el);
+  el.style.position = 'fixed';
+}
+function startApp() {
+  state.onboarded = true; save();
+  const el = $('.splash'); if (el) { el.style.transition = '.4s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 400); }
+  view = 'home'; render(); haptic(20);
+}
+function init() {
+  $('#mainInner') || ($('#main').innerHTML = '<div id="mainInner"></div>');
+  $$('.bnav button').forEach(b => b.onclick = () => go(b.dataset.id));
+  $('#sendBtn').onclick = send;
+  $('#goBtn').onclick = doSearch;
+  $('#micBtn').onclick = voice;
+  $('#addr').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+  window.addEventListener('online', () => { online = true; });
+  window.addEventListener('offline', () => { online = false; });
+  if (!state.onboarded) splash(); else render();
+  
+}
+document.addEventListener('DOMContentLoaded', init);
+
+</script>
+</body>
+</html>
