@@ -197,3 +197,33 @@ select.field{appearance:none}
 .feat{display:flex;flex-direction:column;gap:10px;margin-bottom:26px;text-align:left}
 .feat div{display:flex;gap:10px;font-size:13px;color:#d0d0e4;align-items:center}
 .feat div span{width:26px;height:26px;border-radius:9px;background:rgba(124,92,255,.18);display:grid;place-items:center;font-size:13px;flex:0 0 auto}
+
+/* ===== v4: консилиум ===== */
+.hero .orb{position:absolute;width:200px;height:200px;right:-70px;top:-70px;border-radius:50%;
+  background:radial-gradient(circle at 30% 30%,rgba(124,92,255,.65),rgba(0,229,255,.35) 45%,transparent 70%);
+  filter:blur(6px);animation:orbfloat 9s ease-in-out infinite;pointer-events:none}
+@keyframes orbfloat{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(-14px,12px) scale(1.12)}}
+
+.council-strip{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.spec{display:flex;gap:9px;align-items:center;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:14px;padding:10px}
+.spec-ic{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;font-size:16px;background:rgba(124,92,255,.18);border:1px solid rgba(124,92,255,.32);flex:0 0 auto}
+.spec b{display:block;font-size:12.5px;line-height:1.2}
+.spec span{font-size:10.5px;color:var(--muted)}
+
+.badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.badges span{font-size:10px;font-weight:800;padding:4px 8px;border-radius:8px;background:rgba(124,92,255,.18);color:#cfc4ff;border:1px solid rgba(124,92,255,.32)}
+.badges span.cons{background:rgba(46,255,139,.12);color:#8dffc0;border-color:rgba(46,255,139,.3)}
+
+.stage{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--muted)}
+.pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 0 rgba(0,229,255,.7);animation:pd 1.4s ease-out infinite;flex:0 0 auto}
+@keyframes pd{0%{box-shadow:0 0 0 0 rgba(0,229,255,.6)}70%{box-shadow:0 0 0 12px rgba(0,229,255,0)}100%{box-shadow:0 0 0 0 rgba(0,229,255,0)}}
+
+.others{margin-top:10px;border-top:1px dashed var(--line);padding-top:9px}
+.others-head{font-size:10.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+.others details{border:1px solid var(--line);border-radius:11px;padding:8px 10px;margin-bottom:6px;background:rgba(255,255,255,.03)}
+.others summary{font-size:12px;font-weight:700;cursor:pointer;color:#cfc4ff;list-style:none}
+.others summary::-webkit-details-marker{display:none}
+.other-body{font-size:12px;line-height:1.55;color:#c9c9dd;margin-top:7px;max-height:220px;overflow:auto}
+
+.result-box{margin-top:12px;padding:12px;border-radius:14px;background:rgba(46,255,139,.1);border:1px solid rgba(46,255,139,.3);font-size:12.5px;line-height:1.55}
+.result-box b{color:#8dffc0}
