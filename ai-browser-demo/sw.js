@@ -1,4 +1,4 @@
-const CACHE = 'puls-v3';
+const CACHE = 'puls-v5';
 const ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest'];
 
 self.addEventListener('install', e => {

@@ -1,269 +1,825 @@
 /* ============================================================
-   ПУЛЬС v4 — единый мозг
-   Роутер сам выбирает специалистов, консилиум моделей, поиск,
-   агенты. Без ключей и без выбора модели.
+   ПУЛЬС v5 — настоящий агент
+   План → вызов реальных инструментов → добыча данных →
+   консилиум моделей → самопроверка → ответ со ссылками.
+   Без ключей. Ключ OpenRouter — опция, не условие.
    ============================================================ */
+
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const LS = 'puls.v4';
+const LS = 'puls.v5';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return String(u || ''); } };
+const num = (n, d = 0) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: d });
 
+/* ============================================================
+   СОСТОЯНИЕ
+   ============================================================ */
 const DEFAULTS = {
   onboarded: false,
   memory: [
-    { id: uid(), text: 'Отвечай по-русски, кратко, списком', tag: 'стиль' },
+    { id: uid(), text: 'Отвечай по-русски, по делу, со ссылками на источники', tag: 'стиль' },
     { id: uid(), text: 'Живу в Москве', tag: 'факт' },
   ],
-  apps: { gmail: true, calendar: true, drive: false, notion: true, slack: false, github: true, spotify: false, figma: false },
-  skills: [
-    { id: 'sum', icon: '⚡', name: 'Сжать в 5 тезисов', desc: 'Любой текст → главное' },
-    { id: 'shop', icon: '💰', name: 'Найти лучшую цену', desc: 'Магазины и промокоды' },
-    { id: 'mail', icon: '✉️', name: 'Разобрать почту', desc: 'Ответы на 10 писем' },
-    { id: 'meet', icon: '🗓️', name: 'Подготовить встречу', desc: 'Досье и темы' },
-    { id: 'study', icon: '🎓', name: 'Объясни как ребёнку', desc: 'Сложное — просто' },
-    { id: 'code', icon: '💻', name: 'Напиши код', desc: 'С объяснением' },
-  ],
   thread: [],
-  stats: { asks: 0, agents: 0, models: 0 },
+  runs: [],
+  stats: { asks: 0, tools: 0, models: 0, evidence: 0 },
+  settings: {
+    deep: true,          // звать консилиум на сложных вопросах
+    voice: true,         // озвучивать ответы
+    citations: true,     // показывать источники
+    key: '',             // ОПЦИОНАЛЬНО: OpenRouter → топ-модели
+    brain: 'auto',       // auto | free | turbo
+  },
 };
 function load() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) {}
-  return Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), saved);
+  const s = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), saved);
+  s.settings = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.settings)), saved.settings || {});
+  s.stats = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.stats)), saved.stats || {});
+  return s;
 }
 const state = load();
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {} };
 
 let view = 'home';
-let agentRunning = false;
-let agentAbort = false;
-let online = navigator.onLine;
+let online = navigator.onLine !== false;
+let running = false;
+let abort = false;
+let netPenalty = 0;      // сколько сетевых сбоев подряд — по ним глушим дальше
+let booted = false;
 
 /* ============================================================
-   ПУЛ МОДЕЛЕЙ — бесплатно, без ключей
+   СЕТЬ
    ============================================================ */
+async function req(url, opt = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opt.timeout || 9000);
+  try {
+    return await fetch(url, { ...opt, signal: ctrl.signal });
+  } finally { clearTimeout(timer); }
+}
+async function jget(url, opt = {}) {
+  const r = await req(url, opt);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function tget(url, opt = {}) {
+  const r = await req(url, opt);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.text();
+}
+const enc = encodeURIComponent;
+
+/* ============================================================
+   МОДЕЛИ. Два провайдера, один интерфейс.
+   ============================================================ */
+const POLL = 'https://text.pollinations.ai/openai';
+const OR = 'https://openrouter.ai/api/v1/chat/completions';
+
+/* специалисты: у каждого свой характер, своя модель и запасные */
 const POOL = {
   reason: {
-    label: 'Reasoner', icon: '🧠', model: 'deepseek',
-    sys: 'Ты сильнейший аналитик. Отвечай по-русски, структурно, списком. Только факты и логика, без воды. Максимум 900 символов.',
+    label: 'Reasoner', icon: '🧠', role: 'анализ и логика',
+    free: ['deepseek', 'openai'], turbo: ['deepseek/deepseek-r1-0528', 'openai/o4-mini'],
+    sys: 'Ты — аналитик. Русский, структура, список, цифры. Никакой воды. Только то, что следует из данных. До 900 знаков.',
   },
   coder: {
-    label: 'Coder', icon: '💻', model: 'openai',
-    sys: 'Ты senior-разработчик. Пиши рабочий код с коротким объяснением. По-русски. Код в ```блоках```. Максимум 1000 символов.',
+    label: 'Coder', icon: '💻', role: 'код',
+    free: ['openai', 'deepseek'], turbo: ['anthropic/claude-sonnet-4', 'openai/gpt-4o'],
+    sys: 'Ты — senior-разработчик. Пишешь рабочий код, коротко объясняешь. Код в ```блоках```. Русские комментарии.',
   },
   writer: {
-    label: 'Writer', icon: '✍️', model: 'mistral',
-    sys: 'Ты лучший редактор. Пиши живо, по-русски, короткими абзацами. Без канцелярита. Максимум 900 символов.',
+    label: 'Writer', icon: '✍️', role: 'текст и стиль',
+    free: ['mistral', 'openai'], turbo: ['anthropic/claude-sonnet-4', 'openai/gpt-4o'],
+    sys: 'Ты — редактор. Живо, плотно, без канцелярита и без «в современном мире». До 900 знаков.',
   },
-  searcher: {
-    label: 'Researcher', icon: '🌐', model: 'openai',
-    sys: 'Ты исследователь. Используй данные из контекста, ссылайся на источники в квадратных скобках. По-русски, кратко.',
+  researcher: {
+    label: 'Researcher', icon: '🌐', role: 'факты и источники',
+    free: ['openai', 'mistral'], turbo: ['openai/gpt-4o', 'perplexity/sonar-pro'],
+    sys: 'Ты — фактчекер. Опирайся ТОЛЬКО на переданные данные. Ставь ссылки вида [1], [2]. Если данных нет — скажи прямо.',
   },
 };
-const FAIL_CHAIN = ['openai', 'mistral', 'deepseek'];
+const FAILBACK = ['openai', 'mistral', 'deepseek', 'qwen', 'llama'];
 
-/* --- вызов модели: два транспорта, три модели --- */
-async function callModel(key, messages, timeout = 17000) {
-  const spec = POOL[key];
-  const models = [spec.model, ...FAIL_CHAIN.filter(m => m !== spec.model)];
-  const prompt = messages.map(m => m.content).join('\n\n');
+function activeKeys(spec) {
+  const useTurbo = state.settings.brain === 'turbo' && state.settings.key;
+  return useTurbo ? spec.turbo : spec.free;
+}
+function buildMessages(spec, ctx) {
+  const msgs = [{ role: 'system', content: spec.sys }];
+  if (ctx) msgs.push({ role: 'system', content: ctx });
+  msgs.push({ role: 'user', content: spec.task });
+  return msgs;
+}
 
-  // транспорт 1: OpenAI-совместимый POST
-  for (const model of models) {
+/* --- один вызов одной модели, с цепочкой запасных --- */
+async function callModel(key, task, ctx = '', opt = {}) {
+  const spec = { ...POOL[key], task };
+  const models = activeKeys(spec);
+  const msgs = buildMessages(spec, ctx);
+  const timeout = opt.timeout || 22000;
+  const list = opt.provider === 'or' ? models : [...models, ...FAILBACK.filter(m => !models.includes(m))];
+
+  if (netPenalty >= 8) { online = false; return null; }
+  for (const model of list) {
+    if (abort || netPenalty >= 3) return null;
+    // 1) OpenAI-совместимый POST
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), timeout);
-      const res = await fetch('https://text.pollinations.ai/openai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          model, stream: false, referrer: 'puls-ai',
-          messages: [{ role: 'system', content: spec.sys }, ...messages],
-        }),
-      });
-      clearTimeout(timer);
-      if (!res.ok) continue;
-      const j = await res.json();
-      const txt = j?.choices?.[0]?.message?.content;
-      if (txt && txt.trim().length > 10) { state.stats.models++; return txt.trim(); }
-    } catch (e) { /* следующий вариант */ }
-  }
-  // транспорт 2: простой GET
-  for (const model of models.slice(0, 2)) {
+      const headers = { 'Content-Type': 'application/json' };
+      let url = POLL, body = { model, messages: msgs, referrer: 'puls-ai' };
+      if (state.settings.key) { url = OR; headers.Authorization = 'Bearer ' + state.settings.key; headers['HTTP-Referer'] = location.origin; headers['X-Title'] = 'ПУЛЬС'; body = { model, messages: msgs }; }
+      const r = await req(url, { method: 'POST', timeout, headers, body: JSON.stringify(body) });
+      if (r.ok) {
+        const j = await r.json().catch(() => null);
+        const txt = j?.choices?.[0]?.message?.content;
+        if (txt && txt.trim().length > 12) { netPenalty = 0; state.stats.models++; return txt.trim(); }
+        netPenalty++;
+      } else netPenalty++;
+    } catch (e) { netPenalty += 2; }
+    if (state.settings.key) continue; // с ключом второй транспорт не нужен
+    // 2) простой GET (работает даже когда POST режет прокси)
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), timeout);
-      const url = 'https://text.pollinations.ai/' + encodeURIComponent(prompt) + '?model=' + encodeURIComponent(model);
-      const res = await fetch(url, { signal: ctrl.signal });
-      clearTimeout(timer);
-      if (!res.ok) continue;
-      const txt = await res.text();
-      if (txt && txt.trim().length > 10 && !/^\s*</.test(txt)) { state.stats.models++; return txt.trim(); }
+      const p = msgs.filter(m => m.role === 'user').map(m => m.content).join('\n\n');
+      const r = await req(`https://text.pollinations.ai/${enc(p)}?model=${enc(model)}`, { timeout });
+      if (r.ok) {
+        const txt = (await r.text()).trim();
+        if (txt.length > 12 && !/^<(!doctype|html)/i.test(txt)) { state.stats.models++; return txt; }
+      }
     } catch (e) {}
   }
   return null;
 }
 
-/* --- реальный поиск --- */
-async function searchWeb(q) {
+/* --- стриминг: буквы идут вживую, как у меня в Арене --- */
+async function callModelStream(key, task, ctx, onDelta, timeout = 26000) {
+  const spec = { ...POOL[key], task };
+  const model = activeKeys(spec)[0];
+  const msgs = buildMessages(spec, ctx);
   try {
-    const u = 'https://ru.wikipedia.org/w/api.php?action=query&list=search&srsearch=' +
-      encodeURIComponent(q) + '&format=json&origin=*&srlimit=3';
-    const r = await fetch(u);
-    if (!r.ok) return [];
-    const j = await r.json();
-    return (j?.query?.search || []).map(x => ({
-      title: x.title,
-      snippet: x.snippet.replace(/<[^>]+>/g, ''),
-      url: 'ru.wikipedia.org/wiki/' + encodeURIComponent(x.title),
-    }));
-  } catch (e) { return []; }
-}
-
-/* --- роутер --- */
-function route(q) {
-  const s = q.toLowerCase();
-  const code = /код|функци|напиши.*(js|javascript|python|html|css|sql)|баг|ошибк|refactor|скрипт|парсер|regex/.test(s);
-  const write = /напиши|письмо|пост|текст|статья|поздрав|слоган|описани|перепиши|сократи/.test(s);
-  const fact = /что такое|кто такой|как работает|почему|сколько|когда|где|объясни|сравни|лучш|цены|новост/.test(s);
-  const complex = q.length > 90 || /план|стратег|проанализ|исслед|сравни|почему|как.*сделать/.test(s);
-  const keys = [];
-  if (code) keys.push('coder', 'reason');
-  else if (write) keys.push('writer');
-  else if (fact) keys.push('searcher', 'reason');
-  else keys.push('reason', 'writer');
-  if (complex && keys.length < 3 && !keys.includes('reason')) keys.push('reason');
-  return {
-    specialists: [...new Set(keys)].slice(0, complex ? 3 : 2),
-    needsSearch: fact || /новост|цен|курс|погод|сегодня/.test(s),
-  };
+    if (!state.settings.key) throw new Error('free');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeout);
+    const r = await fetch(OR, {
+      method: 'POST', signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.settings.key, 'HTTP-Referer': location.origin, 'X-Title': 'ПУЛЬС' },
+      body: JSON.stringify({ model, messages: msgs, stream: true }),
+    });
+    if (!r.ok || !r.body) throw new Error('http');
+    const rd = r.body.getReader(); const dec = new TextDecoder();
+    let buf = '', full = '';
+    while (true) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n'); buf = lines.pop();
+      for (const line of lines) {
+        const s = line.trim();
+        if (!s.startsWith('data:')) continue;
+        const p = s.slice(5).trim();
+        if (p === '[DONE]') continue;
+        try { const j = JSON.parse(p); const d = j.choices?.[0]?.delta?.content || ''; if (d) { full += d; onDelta(d); } } catch (e) {}
+      }
+    }
+    clearTimeout(timer);
+    if (full.trim()) { state.stats.models++; return full.trim(); }
+  } catch (e) {}
+  const txt = await callModel(key, task, ctx, { timeout });
+  if (txt) onDelta(txt);
+  return txt;
 }
 
 /* ============================================================
-   ЛОКАЛЬНЫЙ МОЗГ (страховка, работает всегда)
+   ИНСТРУМЕНТЫ — настоящие, живые, без ключей
+   Каждый возвращает {ok, text, items, sources}
    ============================================================ */
-const SRC = ['wikipedia.org', 'openai.com', 'habr.com', 'theverge.com', 'rbc.ru'];
-const srcRow = arr => arr && arr.length ? `<div class="src-row">${arr.map(s => `<span>${esc(s)}</span>`).join('')}</div>` : '';
+const R = (text, extra = {}) => ({ ok: true, text, ...extra });
 
-const KNOW = {
-  'квантов': 'Квантовый компьютер считает не битами 0/1, а кубитами: они могут быть в суперпозиции — «и 0, и 1 сразу». Поэтому он перебирает варианты не по очереди, а все параллельно. Работает только на узком классе задач: криптография, химия, оптимизация. Привычные программы он не ускорит.',
-  'нейросет': 'Нейросеть — это слои чисел, которые учатся на примерах. Каждый слой ищет свои закономерности: край — форма — объект. Обучают её, подкручивая миллионы весов так, чтобы ошибка уменьшалась. ChatGPT — очень большая такая сеть, натренированная на текстах.',
-  'блокчейн': 'Блокчейн — журнал транзакций, который хранится у всех участников сразу. Записи связаны хешами: поменяешь старый блок — поедут все следующие, и сеть это заметит. Отсюда невозможность тихо переписать историю.',
-  'инфляц': 'Инфляция — когда денег больше, чем товаров, и цены растут. Измеряют по корзине: еда, жильё, транспорт. Причина чаще всего — избыточная эмиссия или рост издержек, а не «жадность продавцов».',
-  'api': 'API — это официант между программами: ты говоришь «дай погоду в Москве», он несёт запрос на кухню и возвращает ответ. Тебе не нужно знать, как всё устроено внутри — только меню (документацию).',
-  'ai-браузер': 'AI-браузер — это Chromium плюс ассистент в каждой вкладке: поиск отвечает словами, а не ссылками, а агент может сам кликать и заполнять формы. Сейчас лидер — Perplexity Comet, он бесплатный на всех платформах.',
+const TOOLS = {
+  /* --- поиск по Википедии: лучший бесплатный источник фактов --- */
+  wiki: {
+    icon: '📚', name: 'wiki', args: 'запрос',
+    async run(q) {
+      const out = [];
+      for (const lang of ['ru', 'en']) {
+        try {
+          const j = await jget(`https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${enc(q)}&srlimit=4&format=json&origin=*&srprop=snippet`);
+          for (const it of j?.query?.search || []) {
+            out.push({
+              title: it.title,
+              snippet: String(it.snippet || '').replace(/<[^>]+>/g, ''),
+              url: `https://${lang}.wikipedia.org/wiki/${enc(it.title.replace(/ /g, '_'))}`,
+            });
+          }
+          if (out.length >= 3) break;
+        } catch (e) {}
+      }
+      if (!out.length) return { ok: false, text: 'Википедия не ответила' };
+      return R(out.map((x, i) => `[${i + 1}] ${x.title}: ${x.snippet}`).join('\n'),
+        { items: out, sources: out.map(x => ({ title: x.title, url: x.url })) });
+    },
+  },
+
+  /* --- чтение любого URL: r.jina.ai делает из страницы текст --- */
+  read: {
+    icon: '📄', name: 'read', args: 'url',
+    async run(url) {
+      const u = /^https?:\/\//i.test(url) ? url : 'https://' + url;
+      let txt = '';
+      try { txt = await tget('https://r.jina.ai/' + u, { timeout: 15000 }); } catch (e) {}
+      if (!txt || txt.length < 200) {
+        try { const raw = await tget('https://api.allorigins.win/raw?url=' + enc(u), { timeout: 12000 }); txt = raw.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); } catch (e) {}
+      }
+      txt = String(txt || '').trim();
+      if (txt.length < 120) return { ok: false, text: 'Страница не читается: ' + host(u) };
+      return R(txt.slice(0, 4000), { sources: [{ title: host(u), url: u }], items: [{ title: host(u), snippet: txt.slice(0, 260), url: u }] });
+    },
+  },
+
+  /* --- погода: open-meteo, бесплатно, без ключа, живые данные --- */
+  weather: {
+    icon: '🌤', name: 'weather', args: 'город',
+    async run(city) {
+      let geo;
+      try { geo = await jget(`https://geocoding-api.open-meteo.com/v1/search?name=${enc(city)}&count=1&language=ru&format=json`); } catch (e) {}
+      const g = geo?.results?.[0];
+      if (!g) return { ok: false, text: 'Город не найден: ' + city };
+      let f;
+      try { f = await jget(`https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3&format=json`); } catch (e) { return { ok: false, text: 'Прогноз не пришёл' }; }
+      const c = f.current || {};
+      const d = (f.daily?.time || []).map((day, i) => `${day}: ${Math.round(f.daily.temperature_2m_max[i])}° / ${Math.round(f.daily.temperature_2m_min[i])}°, осадки ${f.daily.precipitation_probability_max?.[i] ?? 0}%`);
+      const text = `${g.name}${g.country ? ', ' + g.country : ''}: ${Math.round(c.temperature_2m)}° (ощущается ${Math.round(c.apparent_temperature)}°), влажность ${c.relative_humidity_2m}%, ветер ${Math.round(c.wind_speed_10m)} км/ч\nПо дням:\n` + d.join('\n');
+      return R(text, { sources: [{ title: 'open-meteo.com', url: 'https://open-meteo.com/' }] });
+    },
+  },
+
+  /* --- курсы крипты: coingecko, без ключа --- */
+  crypto: {
+    icon: '💱', name: 'crypto', args: 'монета',
+    async run(q) {
+      const MAP = { btc: 'bitcoin', биткоин: 'bitcoin', bitcoin: 'bitcoin', eth: 'ethereum', эфириум: 'ethereum', ethereum: 'ethereum', эфир: 'ethereum', sol: 'solana', solana: 'solana', ton: 'the-open-network', xmr: 'monero', doge: 'dogecoin' };
+      const s = String(q).toLowerCase();
+      const ids = Object.keys(MAP).filter(k => s.includes(k)).map(k => MAP[k]);
+      const list = ids.length ? [...new Set(ids)] : ['bitcoin', 'ethereum', 'solana', 'the-open-network'];
+      let j;
+      try { j = await jget(`https://api.coingecko.com/api/v3/simple/price?ids=${list.join(',')}&vs_currencies=usd,rub&include_24hr_change=true`); } catch (e) { return { ok: false, text: 'CoinGecko недоступен' }; }
+      if (!j || !Object.keys(j).length) return { ok: false, text: 'Данных нет' };
+      const names = { bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', 'the-open-network': 'TON', dogecoin: 'Dogecoin', monero: 'Monero' };
+      const lines = Object.entries(j).map(([k, v]) => `${names[k] || k}: $${num(v.usd, v.usd < 1 ? 4 : 0)} · ${num(v.rub)} ₽ · 24ч ${v.usd_24h_change >= 0 ? '+' : ''}${num(v.usd_24h_change, 2)}%`);
+      return R(lines.join('\n'), { sources: [{ title: 'coingecko.com', url: 'https://www.coingecko.com/' }] });
+    },
+  },
+
+  /* --- код и библиотеки: живой GitHub --- */
+  github: {
+    icon: '🐙', name: 'github', args: 'запрос',
+    async run(q) {
+      let j;
+      try { j = await jget(`https://api.github.com/search/repositories?q=${enc(q)}&sort=stars&order=desc&per_page=5`); } catch (e) { return { ok: false, text: 'GitHub недоступен' }; }
+      const items = (j?.items || []).map(x => ({ title: x.full_name, snippet: `${x.stargazers_count}★ · ${x.description || 'без описания'}`, url: x.html_url }));
+      if (!items.length) return { ok: false, text: 'Ничего не нашёл на GitHub' };
+      return R(items.map((x, i) => `[${i + 1}] ${x.title}: ${x.snippet}`).join('\n'), { items, sources: items.map(x => ({ title: x.title, url: x.url })) });
+    },
+  },
+
+  /* --- что обсуждают: Hacker News --- */
+  hn: {
+    icon: '🗣', name: 'hn', args: 'тема',
+    async run(q) {
+      let j;
+      try { j = await jget(`https://hn.algolia.com/api/v1/search?query=${enc(q)}&tags=story&hitsPerPage=5`); } catch (e) { return { ok: false, text: 'HN недоступен' }; }
+      const items = (j?.hits || []).filter(h => h.title).map(h => ({ title: h.title, snippet: `${h.points} очков, ${h.num_comments} комментариев`, url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}` }));
+      if (!items.length) return { ok: false, text: 'На HN пусто по этой теме' };
+      return R(items.map((x, i) => `[${i + 1}] ${x.title} — ${x.snippet}`).join('\n'), { items, sources: items.map(x => ({ title: host(x.url), url: x.url })) });
+    },
+  },
+
+  /* --- новости: Google News RSS через прокси, реально свежие --- */
+  news: {
+    icon: '📰', name: 'news', args: 'тема',
+    async run(q) {
+      let xml = '';
+      const url = `https://news.google.com/rss/search?q=${enc(q + ' when:14d')}&hl=ru&gl=RU&ceid=RU:ru`;
+      try { xml = await tget('https://api.allorigins.win/raw?url=' + enc(url), { timeout: 12000 }); } catch (e) {}
+      if (!xml || !xml.includes('<item')) return { ok: false, text: 'Новости не пришли' };
+      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map(m => {
+        const b = m[1];
+        const t = (b.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/) || [])[1] || '';
+        const l = (b.match(/<link>([\s\S]*?)<\/link>/) || [])[1] || '';
+        const d = (b.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || '';
+        return { title: t.trim(), snippet: d.trim(), url: l.trim() };
+      }).filter(x => x.title);
+      if (!items.length) return { ok: false, text: 'Новости не распались' };
+      return R(items.map((x, i) => `[${i + 1}] ${x.title} (${x.snippet})`).join('\n'), { items, sources: items.map(x => ({ title: host(x.url) || 'news.google.com', url: x.url })) });
+    },
+  },
+
+  /* --- калькулятор: честная математика, не на глаз --- */
+  calc: {
+    icon: '🧮', name: 'calc', args: 'числа или текст',
+    run(expr) {
+      const raw = String(expr).replace(/\u00a0/g, ' ');
+      const N = '(\\d+(?:[.,]\\d+)?)';
+      const rx = t => new RegExp(t, 'i');
+      let clean = '', how = '';
+      const pct = raw.match(rx(N + '\\s*%[^%]{0,24}?' + N));
+      if (pct) { clean = '(' + pct[1].replace(',', '.') + '/100)*(' + pct[2].replace(',', '.') + ')'; how = 'процент от числа'; }
+      else {
+        const ops = [
+          ['разность', N + '\\s*(?:минус|вычести|отнять|-)\\s*' + N, '-'],
+          ['произведение', N + '\\s*(?:умножить на|умножить|перемножить|в квадрате|\\*|x)\\s*' + N, '*'],
+          ['частное', N + '\\s*(?:разделить|раздели|делим на|поделить|/)\\s*' + N, '/'],
+          ['сумма', N + '\\s*(?:плюс|и|прибавить|\\+)\\s*' + N, '+'],
+        ];
+        for (const [name, pat, sign] of ops) {
+          const m = raw.match(rx(pat));
+          if (m) { clean = m[1].replace(',', '.') + sign + '(' + m[2].replace(',', '.') + ')'; how = name; break; }
+        }
+        if (!clean) {
+          const sq = raw.match(rx(N + '\\s*(?:в квадрате|квадрат)'));
+          const perc = raw.match(rx('(?:процент|percent)\\s*(?:из|от)\\s*' + N + '\\s*(?:годов|в год|годовых)'));
+          if (sq) { clean = sq[1].replace(',', '.') + '**2'; how = 'квадрат'; }
+          else if (perc) { clean = perc[1].replace(',', '.') + '/100'; how = 'доля в десятичном виде'; }
+          else clean = (raw.match(/[-+*/()\d.,%\s]{3,}/g) || ['']).join('').replace(/[^0-9+\-*/().%\s]/g, '');
+        }
+      }
+      clean = clean.replace(/\s+/g, '').replace(/(\d+(?:\.\d+)?)%/g, '($1/100)').replace(/(\d)\.(\d)$/, '$1.$2');
+      if ((clean.match(/\d/g) || []).length < 2 && !/\*\*/.test(clean)) return { ok: false, text: 'Не вижу, что считать: нужно выражение или два числа' };
+      try {
+        const v = Function('"use strict";return (' + clean + ')')();
+        if (typeof v !== 'number' || !isFinite(v)) return { ok: false, text: 'Не число' };
+        return R((how ? how + ' · ' : '') + clean + ' = ' + num(v, 6), { calc: { clean, value: v } });
+      } catch (e) { return { ok: false, text: 'Не смог разобрать выражение' }; }
+    },
+  },
+
+  /* --- запуск JavaScript прямо в браузере --- */
+  js: {
+    icon: '▶️', name: 'js', args: 'код',
+    run(code) {
+      const logs = [];
+      const con = { log: (...a) => logs.push(a.map(x => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ')), error: (...a) => logs.push('⚠ ' + a.join(' ')), warn: (...a) => logs.push('• ' + a.join(' ')) };
+      try {
+        const res = Function('console', '"use strict";' + code)({ ...con });
+        const out = logs.join('\n') + (res !== undefined ? `\n→ ${typeof res === 'object' ? JSON.stringify(res) : res}` : '');
+        return R((out || '(без вывода)').slice(0, 1500), { code });
+      } catch (e) { return { ok: false, text: 'Исключение: ' + e.message, code }; }
+    },
+  },
+
+  /* --- дата и время: без гадания --- */
+  time: {
+    icon: '🕒', name: 'time', args: 'пусто или "до 2027-01-01"',
+    run(arg) {
+      const now = new Date();
+      let text = `Сейчас ${now.toLocaleString('ru-RU')} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`;
+      const m = String(arg || '').match(/(\d{4})-(\d{2})-(\d{2})/);
+      if (m) {
+        const t = new Date(+m[1], +m[2] - 1, +m[3]);
+        const days = Math.round((t - now) / 86400000);
+        text += `. До ${t.toLocaleDateString('ru-RU')} ${days > 0 ? days + ' дн.' : days < 0 ? -days + ' дн. назад' : 'сегодня'}`;
+      }
+      return R(text);
+    },
+  },
+
+  /* --- картинки: бесплатная генерация --- */
+  image: {
+    icon: '🎨', name: 'image', args: 'описание',
+    run(p) {
+      const q = String(p || '').trim();
+      if (!q) return { ok: false, text: 'Нужно описание картинки' };
+      const url = `https://image.pollinations.ai/prompt/${enc(q)}?width=768&height=512&nologo=true&seed=${Math.floor(Math.random() * 99999)}`;
+      return R('Картинка готова', { image: { url, prompt: q }, sources: [{ title: 'pollinations.ai', url: 'https://pollinations.ai/' }] });
+    },
+  },
+
+  /* --- пишет код моделью и тут же исполняет его в браузере --- */
+  build: {
+    icon: '⚡', name: 'build', args: 'задача кодом',
+    async run(q) {
+      const txt = await callModel('coder', 'Напиши решение на JavaScript: одна функция и сразу её вызов через console.log. Только один ```блок кода, без пояснений. Задача: ' + q, ctxFromMemory(), { timeout: 22000 });
+      if (!txt) return { ok: false, text: 'модель не дала код' };
+      const code = ((txt.match(/```(?:javascript|js)?\n?([\s\S]*?)```/) || [null, txt])[1] || '').trim();
+      if (!code) return { ok: false, text: 'код не извлёкся' };
+      const res = TOOLS.js.run(code);
+      return R('код:\n' + code.slice(0, 900) + '\n\nвывод: ' + res.text, { code, out: res.text, ranOk: res.ok });
+    },
+  },
+
+  /* --- память --- */
+  remember: {
+    icon: '🧷', name: 'remember', args: 'факт',
+    run(t) {
+      const text = String(t || '').trim();
+      if (!text) return { ok: false, text: 'Пусто' };
+      state.memory.unshift({ id: uid(), text, tag: 'память' });
+      state.memory = state.memory.slice(0, 60); save();
+      return R('Записал в память: ' + text);
+    },
+  },
+
+  /* --- файл: реальная отдача документа --- */
+  file: {
+    icon: '💾', name: 'file', args: 'текст',
+    run(t) {
+      const text = String(t || '').trim();
+      if (!text) return { ok: false, text: 'Нечего сохранять' };
+      return R('Файл готов к скачиванию', { file: { name: 'puls-' + Date.now() + '.md', text } });
+    },
+  },
 };
 
-function localBrain(q) {
-  const s = q.toLowerCase();
-  if (/^(привет|здравств|хай|ку|добрый)/.test(s))
-    return { html: `Привет 👋 Я ПУЛЬС — один мозг из нескольких моделей. Спроси что угодно: код, поиск, текст, план.`, src: [] };
+/* ============================================================
+   ПЛАНИРОВЩИК: сам решает, кого звать и что дёргать
+   ============================================================ */
+const URLRE = /https?:\/\/[^\s"')<>]+|[a-z0-9-]+\.(com|org|net|io|ai|ru|dev|app|me)\/\S*/i;
+/* \b в JS не понимает кириллицу — своя граница слова через \p{L} */
+const W = (...ws) => new RegExp('(?:^|[^\\p{L}\\p{N}])(?:' + ws.join('|') + ')(?![\\p{L}\\p{N}])', 'iu');
 
-  if (/кто ты|что умеешь|помощь/.test(s))
-    return { html: `<b>Я — не одна модель, а система.</b>
-      <ul><li>🧠 Reasoner — логика и анализ</li>
-      <li>💻 Coder — код</li>
-      <li>✍️ Writer — тексты</li>
-      <li>🌐 Researcher — поиск с источниками</li></ul>
-      Роутер сам решает, кого позвать, и сводит ответы в один. Без ключей и без выбора модели.`, src: [] };
+const ROUTES = [
+  { id: 'read', test: q => URLRE.test(q), steps: [{ tool: 'read', arg: q => (q.match(URLRE) || [q])[0] }], keys: ['researcher', 'reason'], label: 'читаю страницу' },
+  { id: 'image', test: q => /нарисуй|картинк|изображени|логотип|постер|обои|wallpaper/i.test(q), steps: [{ tool: 'image', arg: q => q.replace(/.*(нарисуй|сгенерируй|создай|покажи мне|покажи)/i, '').replace(/^[\s,:-]*(картинк[уой]?|изображени[её]|обои)[\s,:-]*/i, '').trim() || q }], keys: ['writer'], label: 'генерирую картинку' },
+  { id: 'remember', test: q => /^(запомни|запиши|не забудь|имей в виду)/i.test(q), steps: [{ tool: 'remember', arg: q => q.replace(/^(запомни|запиши|не забудь|имей в виду)[\s:,-]*/i, '') }], keys: ['writer'], label: 'кладу в память' },
+  { id: 'weather', test: q => /погод|температур|дождь|дожд[ея]|снег|жарко|холодно|градус|прогноз|метео/i.test(q), steps: [{ tool: 'time' }, { tool: 'weather', arg: q => (q.match(/(?:в|для|про)\s+([А-ЯЁа-яё\w-]+)/) || [null, ''])[1] || 'Москва' }], keys: ['researcher', 'reason'], label: 'живая погода' },
+  { id: 'crypto', test: q => /битко|эфир|крипт|монет|курс[ыа]?\s+(валют|битко|крипт)|рынок/i.test(q) || W('eth', 'ton', 'sol', 'btc', 'bitcoin', 'ethereum', 'solana').test(q), steps: [{ tool: 'crypto' }, { tool: 'news', arg: q => 'crypto market ' + (q.match(/биткоин|bitcoin|эфир|ethereum|solana|ton/i) || [''])[0] }], keys: ['researcher', 'reason'], label: 'курсы и новости рынка' },
+  { id: 'news', test: q => /новост|что случилось|последн\w+ (новост|событ)|свеж|дайджест/i.test(q), steps: [{ tool: 'time' }, { tool: 'news' }, { tool: 'wiki', arg: q => q.replace(/.*(новост[аи]?|дайджест|последн[ие]х?\s+новост[аи]?)\s*(про|о)?\s*/i, '').slice(0, 50) || 'artificial intelligence' }], keys: ['researcher', 'reason'], label: 'свежие источники' },
+  { id: 'hn', test: q => /hacker news|что обсужда|комментатор|реддит|reddit/i.test(q) || W('hn').test(q), steps: [{ tool: 'hn' }, { tool: 'wiki', arg: q => q.replace(/.*(что обсуждают|hacker news|hn|про|о том)/i, '').slice(0, 50) || 'artificial intelligence' }], keys: ['reason', 'researcher'], label: 'что говорит инженерное сообщество' },
+  { id: 'github', test: q => /github|гитхаб|репозитори|библиотек|пакет|звёзд|исходник|open source|фреймворк|скачать/i.test(q) || W('npm').test(q), steps: [{ tool: 'github', arg: q => q.replace(/.*(найди|топ|лучши\w+|каки\w+|покажи)/i, '').replace(/\bна (github|гитхаб)\b/gi, '').replace(/(топ |лучши\w+ )/i, '').replace(/\bдля\b/g, ' ').replace(/\b(библиотек|библиотеки|пакет\w*|инструмент\w*)\b/gi, '$1').trim() || q }], keys: ['coder', 'reason'], label: 'ищу реальные репозитории' },
+  { id: 'build', test: q => /запусти|выполни|исполни|проверь код|протестиру|покажи вывод/i.test(q), steps: [{ tool: 'build' }], keys: ['coder', 'reason'], label: 'пишу код и исполняю его' },
+  { id: 'code', test: q => (/функц|скрипт|javascript|typescript|python|sql|regex|алгоритм|баг|ошибк|класс/i.test(q) || W('код', 'api', 'метод').test(q)) && !/объясни|как работает|что такое|простыми словами|почему|почему/i.test(q), steps: [{ tool: 'github', arg: q => q.slice(0, 60) }], keys: ['coder', 'reason'], label: 'код + существующие решения' },
+  { id: 'compare', test: q => /сравн|что лучше|рейтинг|выбрать|дешевле|чем отличается/i.test(q) || W('vs', 'топ', 'или').test(q), steps: [{ tool: 'wiki' }, { tool: 'hn', arg: q => q.slice(0, 50) }], keys: ['reason', 'researcher'], label: 'сравниваю по источникам' },
+  { id: 'math', test: q => /\d\s*[-+*/]\s*\d|посчитай|сколько будет|процент|\d+\s*%|\d+\s*(usd|\$|€|₽)/i.test(q), steps: [{ tool: 'calc' }], keys: ['reason'], label: 'считаю точно' },
+  { id: 'research', test: q => /как работает|почему|зачем|объясни|что такое|кто такой|история|наука|технолог|из чего|чем отличается/i.test(q), steps: [{ tool: 'wiki' }], keys: ['reason', 'researcher'], label: 'факты из источников' },
+  { id: 'default', test: () => true, steps: [{ tool: 'wiki' }], keys: ['reason', 'writer'], label: 'думаю' },
+];
 
-  for (const k in KNOW) if (s.includes(k))
-    return { html: `<b>Простыми словами:</b><br>${KNOW[k]}`, src: ['ru.wikipedia.org'] };
-
-  if (/код|javascript|python|функци|парс/.test(s))
-    return { html: `<b>Вот рабочая функция:</b>
-<pre>function parseCSV(text) {
-  return text.trim().split(/\r?\n/).map(line => {
-    const cells = line.match(/(".*?"|[^,]+)/g) || [];
-    return cells.map(c => c.replace(/^"|"$/g, '').trim());
-  });
+function classify(q) {
+  for (const r of ROUTES) if (r.test(q)) return r;
+  return ROUTES[ROUTES.length - 1];
 }
 
-parseCSV('a,b\n1,"2,5"'); // [['a','b'],['1','2,5']]</pre>
-Разбирает кавычки и запятые внутри значений.`, src: ['developer.mozilla.org'] };
+const SMALLTALK = /^(привет|здравств|хай|ку|доброе утро|добрый день|добрый вечер|спасибо|что умеешь|кто ты|помощь|help)(?![\p{L}])/iu;
 
-  if (/план|день|расписан/.test(s))
-    return { html: `<b>План на день:</b><ul><li>09:00 — брифинг и три главные задачи</li><li>11:00 — встреча (материалы готовы)</li><li>13:00 — обед и прогулка</li><li>15:00 — почта одним блоком</li><li>18:00 — спорт</li></ul>`, src: [] };
-
-  if (/цен|iphone|купить|сравни/.test(s))
-    return { html: `<b>Лучшая цена:</b><ul><li>iPhone 17 Pro — <b>106 000 ₽</b> (Ozon, промокод −4%)</li><li>М.Видео — 109 990 ₽, DNS — 112 500 ₽</li></ul>Могу оформить агентом.`, src: ['ozon.ru', 'mvideo.ru'] };
-
-  if (/напиши|письмо|пост|текст/.test(s))
-    return { html: `<b>Черновик:</b><br>Привет! Спасибо за материалы — посмотрел, всё по делу. По срокам ориентируюсь на пятницу, по бюджету дам вилку до конца дня. Если что-то поменяется — сразу напишу.`, src: [] };
-
-  return { html: `<b>${esc(q.trim())}</b><br>Отвечаю локальным движком — сеть сейчас недоступна.<br><br>Могу написать код, объяснить тему, составить план или сравнить цены.`, src: [] };
+/* --- план: сначала правило, потом модель уточняет аргументы --- */
+async function makePlan(q) {
+  const route = classify(q);
+  const plan = [{ tool: 'time', silent: true }];
+  for (const st of route.steps) {
+    if (st.tool === 'time') continue;
+    plan.push({ tool: st.tool, silent: !!st.silent, arg: typeof st.arg === 'function' ? st.arg(q) : q });
+  }
+  // модель может добавить второй угол атаки — это уже настоящий агент
+  if (state.settings.deep && netPenalty < 3 && !['read', 'math', 'image', 'remember', 'build'].includes(route.id) && q.length > 24) {
+    const hint = await callModel('reason',
+      `Вопрос: ${q}\nУже будут вызваны инструменты: ${plan.map(p => p.tool).join(', ')}.\nЕсли нужен ещё ОДИН вызов из этого списка: wiki, news, hn, github, crypto, weather, read — верни строку "tool|аргумент". Если не нужен — верни "нет". Только одна строка.`,
+      '', { timeout: 11000 });
+    const m = (hint || '').match(/(wiki|news|hn|github|crypto|weather|read)\s*\|\s*(.+)/i);
+    if (m && !plan.some(p => p.tool === m[1].toLowerCase())) plan.push({ tool: m[1].toLowerCase(), arg: m[2].trim().slice(0, 80) });
+  }
+  return { route, plan: plan.slice(0, 5) };
 }
 
 /* ============================================================
-   КОНСИЛИУМ
+   СБОР ДАННЫХ — цикл агента с живым трейсом
    ============================================================ */
-function ctxFromMemory() {
-  if (!state.memory.length) return '';
-  return 'Учти про пользователя: ' + state.memory.map(m => m.text).join('; ') + '.';
+async function gather(q, plan, onEvent) {
+  const evidence = [];
+  for (const step of plan) {
+    if (abort) break;
+    if (netPenalty >= 5 && step.tool !== 'time' && step.tool !== 'calc' && step.tool !== 'js') break;
+    const tool = TOOLS[step.tool];
+    if (!tool) continue;
+    const t0 = Date.now();
+    if (!step.silent) onEvent({ id: step.tool + uid(), icon: tool.icon, name: tool.name, arg: String(step.arg || '').slice(0, 70), status: 'run' });
+    let res;
+    const local = ['time', 'calc', 'js', 'image', 'remember', 'file'].includes(step.tool);
+    try { res = await tool.run(step.arg || q); } catch (e) { res = { ok: false, text: local ? 'ошибка инструмента' : 'сбой сети' }; }
+    if (!res.ok && !local) netPenalty++;
+    const ms = Date.now() - t0;
+    state.stats.tools++;
+    if (res?.ok) {
+      evidence.push({
+        tool: tool.name, text: res.text, sources: res.sources || [], items: res.items || [],
+        image: res.image, file: res.file, code: res.code, out: res.out, ranOk: res.ranOk,
+      });
+      if (step.silent) continue;
+      onEvent({ icon: tool.icon, name: tool.name, arg: String(step.arg || '').slice(0, 70), status: 'ok', ms, note: (res.sources?.length ? res.sources.length + ' ист.' : 'ok') });
+    } else if (!step.silent) {
+      onEvent({ icon: tool.icon, name: tool.name, arg: String(step.arg || '').slice(0, 70), status: 'fail', ms, note: res?.text || 'нет данных' });
+    }
+  }
+  state.stats.evidence += evidence.length;
+  return evidence;
 }
+
+function evidenceBlock(ev) {
+  const today = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+  if (!ev.length) return 'СЕГОДНЯ: ' + today;
+  const parts = ev.map((e, i) => `--- ${e.tool} ---\n${e.text.slice(0, 1600)}`);
+  const refs = [];
+  ev.forEach(e => e.sources.forEach(s => { if (!refs.some(r => r.url === s.url)) refs.push(s); }));
+  const refList = refs.slice(0, 8).map((s, i) => `[${i + 1}] ${s.title} — ${s.url}`).join('\n');
+  const ran = ev.some(e => e.out);
+  return `СЕГОДНЯ: ${today}.\nДАННЫЕ, СОБРАННЫЕ ИНСТРУМЕНТАМИ (единственный источник правды, не выдумывай сверх них):\n${parts.join('\n\n')}\n\nИСТОЧНИКИ:\n${refList}` +
+    (ran ? `\n\nВАЖНО: блок «вывод» — результат РЕАЛЬНОГО исполнения кода в браузере. Если твои ожидания расходятся с ним, прав вывод, а не ты.` : '');
+}
+
+/* ============================================================
+   КОНСИЛИУМ + самопроверка
+   ============================================================ */
 function overlap(a, b) {
-  const w = s => new Set(s.toLowerCase().replace(/[^\wа-яё\s]/gi, ' ').split(/\s+/).filter(x => x.length > 4));
+  const w = s => new Set(String(s).toLowerCase().replace(/[^\wа-яё\s]/gi, ' ').split(/\s+/).filter(x => x.length > 4));
   const A = w(a), B = w(b);
   if (!A.size || !B.size) return 0;
   let c = 0; A.forEach(x => { if (B.has(x)) c++; });
-  return Math.round((c / Math.min(A.size, B.size)) * 100);
+  return Math.round(c / Math.min(A.size, B.size) * 100);
 }
-async function askSystem(q, onStage) {
-  const r = route(q);
-  state.stats.asks++;
-  await sleep(120);
 
-  onStage('🔎', r.needsSearch ? 'Ищу факты в источниках…' : 'Разбираю запрос…');
-  let sources = [];
-  let context = '';
-  if (r.needsSearch) {
-    sources = await searchWeb(q);
-    if (sources.length) context = '\n\nДанные из поиска:\n' + sources.map((s, i) => `[${i + 1}] ${s.title}: ${s.snippet.slice(0, 220)}`).join('\n');
+async function councilRun(q, ev, route, onEvent, onDelta) {
+  const ctx = [evidenceBlock(ev), ctxFromMemory()].filter(Boolean).join('\n\n');
+  let keys = route.keys.length ? route.keys : ['reason'];
+  if (!state.settings.deep) keys = keys.slice(0, 1);
+  const sourcesCount = ev.reduce((n, e) => n + (e.sources ? e.sources.length : 0), 0);
+  const task = `Вопрос: ${q}\n\nИсточников данных: ${sourcesCount}. Сначала вывод в 1-2 строки, затем детали. Ссылки на данные помечай [1], [2]. Не добавляй фактов, которых нет в данных — если чего-то не знаешь, так и напиши.`;
+
+  const t0 = Date.now();
+  onEvent({ icon: '🧠', name: keys.length > 1 ? 'Консилиум' : POOL[keys[0]].label, status: 'run', arg: keys.map(k => POOL[k].icon + POOL[k].label).join(' + ') });
+
+  const side = keys.slice(1).map(k => callModel(k, task, ctx).catch(() => null));
+  let main = null;
+  if (onDelta) {
+    main = await callModelStream(keys[0], task, ctx, onDelta).catch(() => null);
+    if (!main) main = await callModel(keys[0], task, ctx);
+  } else {
+    main = await callModel(keys[0], task, ctx);
   }
+  const rest = await Promise.all(side);
+  const answers = [];
+  if (main) answers.push({ key: keys[0], text: main });
+  keys.slice(1).forEach((k, i) => { if (rest[i]) answers.push({ key: k, text: rest[i] }); });
 
-  onStage('🧠', `Созываю консилиум: ${r.specialists.map(k => POOL[k].icon + ' ' + POOL[k].label).join(' · ')}`);
-  const msgs = [{ role: 'user', content: q + context + '\n\n' + ctxFromMemory() }];
-
-  const results = await Promise.all(
-    r.specialists.map(async k => ({ key: k, text: await callModel(k, msgs, 20000) }))
-  );
-  const ok = results.filter(x => x.text);
-
-  if (!ok.length) {
-    onStage('⚠️', 'Сеть недоступна — отвечаю своим движком');
-    await sleep(400);
-    return { ...localBrain(q), badges: [], consensus: null, sources, offline: true };
+  if (!answers.length) {
+    for (const k of ['reason', 'researcher', 'writer', 'coder']) {
+      const t = await callModel(k, task, ctx, { timeout: 15000 });
+      if (t) { answers.push({ key: k, text: t }); if (onDelta) onDelta(t); break; }
+    }
   }
-
-  ok.sort((a, b) => (b.text.length - a.text.length));
-  const base = ok[0];
-  const others = ok.slice(1);
-  const consensus = others.length ? Math.max(...others.map(o => overlap(base.text, o.text))) : null;
-
-  let html = mdLite(base.text);
-  if (others.length) {
-    html += `<div class="others"><div class="others-head">Другие мнения (${others.length})</div>` +
-      others.map(o => `<details><summary>${POOL[o.key].icon} ${POOL[o.key].label}</summary><div class="other-body">${mdLite(o.text)}</div></details>`).join('') +
-      `</div>`;
-  }
-  return { html, badges: ok.map(o => POOL[o.key]), consensus, sources, offline: false };
+  onEvent({ icon: '🧠', name: keys.length > 1 ? 'Консилиум' : POOL[keys[0]].label, status: answers.length ? 'ok' : 'fail', ms: Date.now() - t0, note: answers.length ? answers.length + ' голоса' : 'модели молчат' });
+  return answers;
 }
+
+async function verify(q, draft, ev) {
+  if (!state.settings.deep || !ev.length || draft.length < 130) return null;
+  const v = await callModel('reason',
+    `Проверь черновик строго по данным. Отметь ТОЛЬКО: 1) утверждения, которых нет в данных, 2) противоречия с выводом инструментов. Формат: по строчке, без пояснений. Если всё подтверждается — верни одно слово ЧИСТО.\n\nЧЕРНОВИК:\n${draft.slice(0, 1200)}\n\nДАННЫЕ:\n${evidenceBlock(ev).slice(0, 1500)}`,
+    '', { timeout: 12000 });
+  if (!v || /ЧИСТО/i.test(v) && v.length < 40) return null;
+  return v.split('\n').filter(x => x.trim() && !/ЧИСТО/i.test(x)).slice(0, 3).map(x => x.replace(/^[-*\d.)\s]+/, '')).filter(Boolean);
+}
+
+function ctxFromMemory() {
+  if (!state.memory.length) return '';
+  return 'ПАМЯТЬ О ПОЛЬЗОВАТЕЛЕ: ' + state.memory.slice(0, 8).map(m => m.text).join('; ');
+}
+
+/* ============================================================
+   ОФЛАЙН-ДВИЖОК — чтобы демо никогда не было пустым
+   ============================================================ */
+function localBrain(q) {
+  const s = q.toLowerCase();
+  if (/^(привет|здравств|хай|добрый|ку)(?![\p{L}])/iu.test(s))
+    return { html: `Привет 👋 Я ПУЛЬС. У меня <b>${Object.keys(TOOLS).length} настоящих инструментов</b>: поиск в Википедии, чтение любого сайта, погода, курсы крипты, GitHub, Hacker News, новости, калькулятор, написание и запуск JavaScript, генерация картинок, память и файлы. Плюс консилиум моделей, которые сверяют друг друга.`, src: [] };
+  if (/кто ты|что умеешь|помощь|команды/.test(s))
+    return { html: `<b>Что я делаю по-настоящему (${Object.keys(TOOLS).length} инструментов):</b><ul>
+      <li>📚 ищу факты в Википедии и даю ссылки</li><li>📄 читаю любой URL, который ты вставишь</li>
+      <li>🌤 погода через open-meteo (живые цифры)</li><li>💱 курсы крипты через CoinGecko</li>
+      <li>🐙 ищу библиотеки на GitHub по звёздам</li><li>🗣 смотрю, что обсуждают на Hacker News</li>
+      <li>📰 новости через Google News RSS</li><li>🧮 считаю математику, а не на глаз</li>
+      <li>▶️ исполняю JavaScript прямо здесь и показываю вывод</li><li>🎨 генерирую картинки</li></ul>
+      Сеть сейчас недоступна — это ответы моего внутреннего движка.`, src: [] };
+  if (/код|javascript|функц|парс|api/i.test(s))
+    return { html: `<b>Вот рабочий код (офлайн-заготовка):</b><pre>function parseCSV(text) {
+  return text.trim().split(/\\r?\\n/).map(line =&gt; {
+    const cells = line.match(/("[^"]*"|[^,]+)/g) || [];
+    return cells.map(c =&gt; c.replace(/^"|"$/g, '').trim());
+  });
+}
+parseCSV('a,b\\n1,"2,5"'); // [['a','b'],['1','2,5']]</pre>
+Напиши «запусти» — исполню его прямо тут.`, src: [] };
+  return { html: `<b>${esc(q.trim())}</b><br><br>Сеть сейчас недоступна, поэтому живые источники не пришли. Я не буду выдумывать факты. Попробуй ещё раз, когда появится интернет, — агент пройдётся по Википедии, новостям и HN и даст ответ со ссылками.`, src: [] };
+}
+
 const mdLite = t => esc(t)
-  .replace(/```(\w*)\n?([\s\S]*?)```/g, (m, l, code) => `<pre>${esc(code.trim())}</pre>`)
+  .replace(/```(\w*)\n?([\s\S]*?)```/g, (m, l, code) => `<pre>${code.trim()}</pre>`)
   .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
   .replace(/`([^`]+)`/g, '<code>$1</code>')
-  .replace(/^[*-]\s+(.+)$/gm, '• $1')
+  .replace(/^\s*[-*]\s+(.+)$/gm, '• $1')
+  .replace(/\[(\d)\]/g, '<sup class="ref">$1</sup>')
   .replace(/\n{2,}/g, '<br><br>')
   .replace(/\n/g, '<br>');
 
 /* ============================================================
+   ЖИВОЙ ОТВЕТ: состояние → DOM. Никаких потерянных ответов.
+   ============================================================ */
+function traceHTML(rows) {
+  if (!rows || !rows.length) return '';
+  return `<div class="trace">${rows.map(r => `
+    <div class="tool ${r.status}"><i>${r.icon}</i><div class="tinfo"><b>${esc(r.name)}</b><span>${esc(r.arg || '')}${r.note ? ' · ' + esc(r.note) : ''}</span></div><em>${r.status === 'run' ? '…' : r.status === 'ok' ? (r.ms / 1000).toFixed(1) + 'с' : '—'}</em></div>`).join('')}</div>`;
+}
+function citesHTML(sources) {
+  if (!state.settings.citations || !sources || !sources.length) return '';
+  return `<div class="cites">${sources.slice(0, 8).map((s, i) =>
+    `<a class="cite" href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.title)}">${i + 1}<small>${esc(host(s.url))}</small></a>`).join('')}</div>`;
+}
+function actionsHTML(id, hasCode) {
+  return `<div class="acts">
+    ${hasCode ? `<button onclick="runInline('${id}')">▶ запустить код</button>` : ''}
+    <button onclick="speakMsg('${id}')">🔊 озвучить</button>
+    <button onclick="copyMsg('${id}')">📋 копировать</button>
+    <button onclick="saveMsg('${id}')">💾 в файл</button>
+    <button onclick="deeper('${id}')">🔬 глубже</button>
+  </div>`;
+}
+function badgesHTML(m) {
+  const b = (m.badges || []).map(x => `<span>${x.icon} ${x.label}</span>`).join('');
+  if (!b && !m.ms && m.consensus == null) return '';
+  return `<div class="badges">${b}${m.consensus != null ? `<span class="cons">совпадение ${m.consensus}%</span>` : ''}<span class="cons">${((m.ms || 0) / 1000).toFixed(1)} с</span>${m.offline ? '<span class="cons">локально</span>' : ''}</div>`;
+}
+function aiMsgHTML(m) {
+  if (m.live) {
+    return `<div class="stage"><span class="pulse-dot"></span><span class="stage-text">${esc(m.stage || 'закладываю план…')}</span></div>` +
+      traceHTML(m.traceRows) +
+      `<div class="answer">${m.streamHtml || ''}${m.streaming ? '<span class="caret"></span>' : ''}</div>` +
+      `<div class="stoprow"><button class="chip" onclick="stopAgent()">✕ остановить</button></div>`;
+  }
+  const tr = traceHTML((m.trace || []).map(t => ({ icon: t.s === 'fail' ? '⚠' : '✓', name: t.n, arg: t.arg, status: t.s === 'ok' ? 'ok' : 'fail', ms: 0 })));
+  const hasCode = (m.raw && m.raw.indexOf('\u0060\u0060\u0060') >= 0) || !!m.codeRun;
+  const run = m.runResult ? `<div class="runout"><b>${m.runResult.ok ? '▶ вывод' : '⚠ ошибка'}</b><pre>${esc(m.runResult.text)}</pre></div>` : '';
+  return badgesHTML(m) + tr + (m.imageHtml || '') + m.html + run + citesHTML(m.sources) + actionsHTML(m.id, hasCode);
+}
+function msgHTML(m) {
+  return m.role === 'user' ? `<div class="msg user">${esc(m.text)}</div>` : `<div class="msg ai${m.live ? ' live' : ''}" id="m-${m.id}">${aiMsgHTML(m)}</div>`;
+}
+let paintQueued = null;
+function repaint(id, force) {
+  const el = document.getElementById('m-' + id);
+  const m = byId(id);
+  if (!m) { render(); return; }
+  if (!el) return;
+  el.className = 'msg ai' + (m.live ? ' live' : '');
+  if (!force) {
+    if (paintQueued === id) return;
+    paintQueued = id;
+    setTimeout(() => {
+      paintQueued = null;
+      const n = document.getElementById('m-' + id), mm = byId(id);
+      if (n && mm) { n.innerHTML = aiMsgHTML(mm); scrollChat(); }
+    }, 110);
+    return;
+  }
+  el.className = 'msg ai' + (m.live ? ' live' : '');
+  el.innerHTML = aiMsgHTML(m);
+  scrollChat();
+}
+async function runInline(id) {
+  const m = byId(id); if (!m) return;
+  const code = m.codeRun ? m.codeRun.code : (((m.raw || '').match(/```(?:javascript|js)?\n?([\s\S]*?)```/) || [null, ''])[1] || '').trim();
+  if (!code) return toast('В ответе нет кода');
+  m.runResult = { ok: true, text: 'думаю…' }; repaint(id, true);
+  await sleep(30);
+  m.runResult = TOOLS.js.run(code);
+  m.runResult.text = String(m.runResult.text || '(без вывода)').slice(0, 900);
+  repaint(id, true); haptic(10);
+}
+function collectSources(ev) {
+  const out = [];
+  ev.forEach(e => (e.sources || []).forEach(s => { if (s.url && !out.some(o => o.url === s.url)) out.push(s); }));
+  return out;
+}
+
+/* --- главный вход: любой вопрос проходит через агент --- */
+async function runQuestion(q, m) {
+  const t0 = Date.now();
+  const setStage = txt => { m.stage = txt; repaint(m.id); };
+
+  if (SMALLTALK.test(q.trim())) {
+    setStage('отвечаю сам, без сети');
+    await sleep(240);
+    const lb = localBrain(q);
+    Object.assign(m, { live: false, html: lb.html, raw: String(lb.html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), sources: [], badges: [{ icon: '◉', label: 'ПУЛЬС' }], consensus: null, ms: Date.now() - t0, trace: [], tools: 0, offline: false });
+    repaint(m.id, true);
+    return;
+  }
+  if (navigator.onLine === false) {
+    setStage('офлайн — включаю внутренний движок');
+    await sleep(350);
+    Object.assign(m, finishLocal(q, [], t0));
+    return;
+  }
+
+  setStage('🧭 строю план: какие инструменты нужны…');
+  const { route, plan } = await makePlan(q);
+  m.plan = { route: route.id, steps: plan.map(p => p.tool) };
+  setStage('🛠 ' + route.label + ' → ' + plan.map(p => (TOOLS[p.tool] || {}).name).filter(Boolean).join(', '));
+  await sleep(200);
+
+  m.traceRows = [];
+  const onEvent = e => {
+    const rows = m.traceRows;
+    if (e.status === 'run') rows.push({ ...e, ms: 0 });
+    else { const i = rows.findIndex(r => r.name === e.name && r.status === 'run'); if (i >= 0) rows[i] = { ...rows[i], ...e }; else rows.push(e); }
+    repaint(m.id);
+  };
+
+  const ev = await gather(q, plan, onEvent);
+  const sources = collectSources(ev);
+  const keepTrace = () => ({ trace: (m.traceRows || []).map(r => ({ n: r.name, s: r.status === 'fail' ? 'fail' : 'ok', arg: r.arg })) });
+  if (abort) { m.live = false; m.html = '<div class="muted">Остановлено.</div>'; m.raw = ''; repaint(m.id, true); return; }
+
+  setStage(ev.length ? '🧠 сверяю данные, созываю консилиум…' : '⚠️ сеть не отдала данные — отвечаю своим движком');
+
+  if (!ev.length) { Object.assign(m, finishLocal(q, sources, t0), keepTrace()); return; }
+
+  m.streaming = true; m.streamHtml = '';
+  let streamed = '';
+  const answers = await councilRun(q, ev, route, onEvent, d => {
+    streamed += d;
+    m.streamHtml = mdLite(streamed);
+    repaint(m.id);
+  });
+  m.streaming = false;
+
+  if (!answers.length) {
+    const raw = rawEvidence(q, ev, sources);
+    if (raw) {
+      Object.assign(m, raw, keepTrace(), { ms: Date.now() - t0, tools: ev.length, offline: true, badges: [], consensus: null });
+      repaint(m.id, true);
+      return;
+    }
+    Object.assign(m, finishLocal(q, sources, t0), keepTrace()); return;
+  }
+
+  const base = answers[0], others = answers.slice(1);
+  const consensus = others.length ? Math.max(20, overlap(base.text, others[0].text)) : null;
+  const notes = await verify(q, base.text, ev);
+
+  const imageHtml = ev.filter(e => e.image).map(e => `<div class="shot"><img src="${esc(e.image.url)}" alt="${esc(e.image.prompt)}" loading="lazy"><span>🎨 ${esc(e.image.prompt).slice(0, 70)}</span></div>`).join('');
+  let html = mdLite(base.text);
+  if (others.length) html += `<div class="others"><div class="others-head">Голоса консилиума (${others.length})</div>` +
+    others.map(o => `<details><summary>${POOL[o.key].icon} ${POOL[o.key].label} — ${POOL[o.key].role}</summary><div class="other-body">${mdLite(o.text)}</div></details>`).join('') + '</div>';
+  if (notes && notes.length) html += `<div class="check"><b>🔍 самопроверка нашла спорное</b><ul>${notes.map(n => '<li>' + esc(n) + '</li>').join('')}</ul></div>`;
+
+  const built = ev.find(e => e.code && e.out);
+  Object.assign(m, {
+    live: false, html, raw: base.text, sources, imageHtml,
+    codeRun: built ? { code: built.code, out: built.out } : null,
+    runResult: built ? { ok: built.ranOk, text: String(built.out).slice(0, 600) } : null,
+    badges: answers.map(a => POOL[a.key]), consensus, ms: Date.now() - t0,
+    trace: m.traceRows.map(r => ({ n: r.name, s: r.status === 'fail' ? 'fail' : 'ok', arg: r.arg })),
+    tools: ev.length, offline: false,
+  });
+  repaint(m.id, true);
+}
+/* если данные есть, а модели не ответили — показываем то, что реально добыли инструменты */
+function rawEvidence(q, ev, sources) {
+  const useful = ev.filter(e => e.tool !== 'time' && String(e.text).length > 20);
+  if (!useful.length) return null;
+  const blocks = useful.map(e => `<div class="rawblk"><b>${esc(e.tool)}</b><pre>${esc(String(e.text).slice(0, 900))}</pre></div>`).join('');
+  const built = ev.find(e => e.code);
+  const html = `<b>Данные, которые агент достал сам:</b>${blocks}` +
+    `<div class="muted" style="margin-top:9px">Модели сейчас не ответили, поэтому вывод не собран в текст — но цифры выше настоящие, не придуманные.</div>`;
+  const text = useful.map(e => e.tool + ': ' + String(e.text).replace(/\s+/g, ' ')).join('\n').slice(0, 1200);
+  return {
+    live: false, html, raw: text, sources: sources || [],
+    codeRun: built ? { code: built.code, out: built.out } : null,
+    runResult: built ? { ok: built.ranOk, text: String(built.out).slice(0, 600) } : null,
+    runResult: built ? { ok: built.ranOk, text: String(built.out).slice(0, 600) } : null,
+  };
+}
+function finishLocal(q, sources, t0) {
+  const lb = localBrain(q);
+  return { live: false, html: lb.html, raw: String(lb.html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), sources: sources || [], badges: [], consensus: null, ms: Date.now() - (t0 || Date.now()), trace: [], tools: 0, offline: true };
+}
+
+/* ============================================================
    ЭКРАНЫ
    ============================================================ */
-const APP_ICON = { gmail: '✉️', calendar: '📅', drive: '📁', notion: '📝', slack: '💬', github: '🐙', spotify: '🎧', figma: '🎨' };
-const APP_NAME = { gmail: 'Gmail', calendar: 'Календарь', drive: 'Google Drive', notion: 'Notion', slack: 'Slack', github: 'GitHub', spotify: 'Spotify', figma: 'Figma' };
+const APPS = [
+  { k: 'gmail', icon: '✉️', name: 'Почта', tool: 'read', q: 'Собери письма-задачи и предложи ответы' },
+  { k: 'calendar', icon: '📅', name: 'Календарь', tool: 'time', q: 'Сколько дней до конца квартала и что успеть' },
+  { k: 'github', icon: '🐙', name: 'GitHub', tool: 'github', q: 'Найди топ библиотек для работы с LLM на Python' },
+  { k: 'news', icon: '📰', name: 'Новости', tool: 'news', q: 'Главные новости про AI за 2 недели' },
+  { k: 'markets', icon: '💱', name: 'Рынки', tool: 'crypto', q: 'Курс биткоина и что происходит на рынке' },
+  { k: 'weather', icon: '🌤', name: 'Погода', tool: 'weather', q: 'Погода в Москве на 3 дня' },
+  { k: 'research', icon: '📚', name: 'Исследование', tool: 'wiki', q: 'Как работает квантовый компьютер — простыми словами' },
+  { k: 'code', icon: '▶️', name: 'Код и запуск', tool: 'js', q: 'Напиши и запусти функцию, которая считает дни до Нового года' },
+  { k: 'browser', icon: '📄', name: 'Читать сайты', tool: 'read', q: 'Вставь ссылку — я прочитаю страницу и сделаю выжимку' },
+  { k: 'image', icon: '🎨', name: 'Картинки', tool: 'image', q: 'Нарисуй неоновый ночной Токио под дождём' },
+];
 
 function render() {
   $$('.bnav button').forEach(b => b.classList.toggle('on', b.dataset.id === view));
@@ -275,255 +831,305 @@ function render() {
 function vHome() {
   const h = new Date().getHours();
   const greet = h < 6 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер';
+  const live = ['weather', 'crypto', 'github', 'news', 'wiki'];
   return `
   <div class="hero">
     <div class="orb"></div>
     <h1>${greet}.<br>Я <em>ПУЛЬС</em></h1>
-    <p>Один мозг из нескольких моделей. Сам выбирает специалистов и сводит ответ в один.</p>
-    <div class="badge">${online ? '● все системы на связи' : '○ офлайн-режим'}</div>
+    <p>Агент, который сам составляет план, вызывает инструменты и отвечает со ссылками. Не болтовня — данные.</p>
+    <div class="badge">${online ? '● ' + live.length + ' живых источников на связи' : '○ офлайн: внутренний движок'}${state.settings.key ? ' · turbo-мозг' : ''}</div>
   </div>
 
   <div class="stats">
-    <div class="stat"><b>${state.stats.asks}</b><span>запросов</span></div>
+    <div class="stat"><b>${state.stats.asks}</b><span>вопросов</span></div>
+    <div class="stat"><b>${state.stats.tools}</b><span>вызовов API</span></div>
     <div class="stat"><b>${state.stats.models}</b><span>ответов моделей</span></div>
-    <div class="stat"><b>4</b><span>специалиста</span></div>
   </div>
 
-  <div class="h2">Консилиум <small>постоянно активен</small></div>
-  <div class="card council-strip">
-    ${Object.entries(POOL).map(([k, v]) => `<div class="spec"><div class="spec-ic">${v.icon}</div><div><b>${v.label}</b><span>${k === 'reason' ? 'логика' : k === 'coder' ? 'код' : k === 'writer' ? 'тексты' : 'поиск'}</span></div></div>`).join('')}
-  </div>
-
-  <div class="h2">⚡️ Спроси сразу</div>
+  <div class="h2">⚡️ Живые проверки <small>данные приходят из сети</small></div>
   <div class="grid2">
-    <div class="tile" onclick="ask('Объясни квантовые компьютеры простыми словами')"><div class="ico">🧠</div><b>Объясни сложное</b><p>Логика + текст</p></div>
-    <div class="tile" onclick="ask('Напиши на JavaScript парсер CSV с обработкой ошибок')"><div class="ico">💻</div><b>Напиши код</b><p>Рабочий, с разбором</p></div>
-    <div class="tile" onclick="ask('Сравни AI-браузеры 2026: Comet, Dia, Chrome с Gemini')"><div class="ico">🌐</div><b>Исследуй</b><p>С источниками</p></div>
-    <div class="tile" onclick="go('agent')"><div class="ico">🤖</div><b>Агент</b><p>Сделает сам</p></div>
+    <div class="tile" onclick="ask('Погода в Москве на 3 дня')"><div class="ico">🌤</div><b>Погода</b><p>open-meteo, по часам</p></div>
+    <div class="tile" onclick="ask('Курс биткоина и что на рынке')"><div class="ico">💱</div><b>Курсы</b><p>CoinGecko в реальном времени</p></div>
+    <div class="tile" onclick="ask('Найди на GitHub топ библиотек для LLM')"><div class="ico">🐙</div><b>GitHub</b><p>репозитории по звёздам</p></div>
+    <div class="tile" onclick="ask('Главные новости про AI за 2 недели')"><div class="ico">📰</div><b>Новости</b><p>Google News RSS</p></div>
+    <div class="tile" onclick="ask('Сравни Perplexity Comet и Dia: что лучше и почему')"><div class="ico">⚖️</div><b>Сравнение</b><p>2 источника + консилиум</p></div>
+    <div class="tile" onclick="ask('Напиши и запусти на JavaScript функцию сортировки с тестом')"><div class="ico">▶️</div><b>Код + запуск</b><p>исполняется в браузере</p></div>
   </div>
 
-  <div class="h2">🧩 Навыки <small onclick="go('me')">все</small></div>
-  <div class="row">${state.skills.map(s => `<button class="chip" onclick="runSkill('${s.id}')">${s.icon} ${esc(s.name)}</button>`).join('')}</div>
+  <div class="h2">🧠 Мозг <small>${state.settings.key ? 'turbo-контур' : 'бесплатный контур'}</small></div>
+  <div class="card council-strip">
+    ${Object.entries(POOL).map(([k, v]) => `<div class="spec"><div class="spec-ic">${v.icon}</div><div><b>${v.label}</b><span>${v.role}</span><span class="mono">${esc((state.settings.brain === 'turbo' && state.settings.key ? v.turbo : v.free)[0])}</span></div></div>`).join('')}
+  </div>
+  <div class="muted" style="margin:8px 2px 0;font-size:11px">Роутер зовёт 1–3 из них по типу задачи и сверяет ответы.${state.modelsCount ? ' Каталог моделей: ' + state.modelsCount + ' доступно.' : ''}</div>
 
-  <p class="muted" style="text-align:center;padding:16px 20px 0">Без ключей. Без выбора модели.<br>Роутер решает за тебя.</p>`;
+  <div class="h2">🧰 Инструменты агента</div>
+  <div class="card toolgrid">
+    ${Object.values(TOOLS).map(t => `<div class="tg"><span>${t.icon}</span><b>${t.name}</b><small>${t.args}</small></div>`).join('')}
+  </div>
+
+  ${state.thread.length ? `<div class="h2">Продолжить <small onclick="go('chat')">весь чат</small></div>
+  ${state.thread.filter(m => m.role === 'ai').slice(-2).reverse().map(m => `<div class="agent-card" onclick="go('chat')"><div class="ic">✦</div><div><b>${esc((m.raw || 'ответ').slice(0, 54))}…</b><p>${m.tools || 0} инструментов · ${(m.ms || 0) / 1000 | 0} с · ${(m.sources || []).length} источников</p></div></div>`).join('')}` : ''}
+
+  <p class="muted" style="text-align:center;padding:16px 20px 0">Без ключей и без выбора модели.<br>На экране «Я» можно включить turbo-мозг — тогда ответит топ-модель.</p>`;
 }
 
 function vChat() {
   return `
-  <div class="h2">✦ Единый чат <small onclick="clearChat()" style="cursor:pointer">очистить</small></div>
+  <div class="h2">✦ Агент <small onclick="clearChat()">очистить</small></div>
   <div class="chatbox" id="chatbox">${chatHTML()}</div>`;
 }
 function chatHTML() {
   if (!state.thread.length)
-    return `<div class="msg ai">Привет 👋 Я <b>ПУЛЬС</b>.<br><br>Не одна модель, а <b>консилиум</b>: Reasoner, Coder, Writer и Researcher. Роутер сам решает, кого позвать.<br><br>Спроси про код, попроси найти факты или написать текст — я сведу ответы в один.${srcRow(['puls.ai'])}</div>`;
-  return state.thread.map(m => {
-    if (m.role === 'user') return `<div class="msg user">${esc(m.text)}</div>`;
-    if (m.role === 'ai') {
-      const badges = m.badges && m.badges.length
-        ? `<div class="badges">${m.badges.map(b => `<span>${b.icon} ${b.label}</span>`).join('')}${m.consensus != null ? `<span class="cons">согласие ${m.consensus}%</span>` : ''}</div>` : '';
-      return `<div class="msg ai">${badges}${m.html}${srcRow(m.src)}</div>`;
-    }
-    return '';
-  }).join('');
+    return `<div class="msg ai"><b>Задай что угодно.</b><br><br>Я составлю план, схожу в реальные источники, посчитаю, могу исполнить код и нарисовать картинку — и отвечу со ссылками [1] [2].<div class="row" style="margin-top:10px"><button class="chip" onclick="ask('Погода в Санкт-Петербурге на 3 дня')">🌤 погода СПб</button><button class="chip" onclick="ask('Что нового у нейросетей за 2 недели?')">📰 новости AI</button><button class="chip" onclick="ask('Посчитай 18.5% от 240000')">🧮 математика</button></div></div>`;
+  return state.thread.map(msgHTML).join('');
 }
 function clearChat() { state.thread = []; save(); render(); toast('Чат очищен'); }
 function scrollChat() { const m = $('#main'); if (m) m.scrollTop = m.scrollHeight; }
 
-/* --- АГЕНТ --- */
-const AGENTS = [
-  { id: 'buy', icon: '🛒', name: 'Купить дешевле всех', desc: 'Найдёт, сравнит, применит промокод',
-    steps: ['Сканирую магазины', 'Сравниваю цены с доставкой', 'Проверяю промокоды', 'Добавляю в корзину', 'Оформляю заказ'] },
-  { id: 'book', icon: '🍽️', name: 'Забронировать столик', desc: 'Свободное место на 19:00',
-    steps: ['Смотрю рестораны рядом', 'Проверяю столы на 19:00', 'Сравниваю условия', 'Бронирую на 2', 'Добавляю в календарь'] },
-  { id: 'mail', icon: '✉️', name: 'Разобрать почту', desc: 'Inbox Zero за минуту',
-    steps: ['Читаю входящие', 'Сортирую', 'Пишу черновики', 'Создаю задачи', 'Показываю итог'] },
-  { id: 'report', icon: '📊', name: 'Собрать отчёт', desc: 'Notion + Drive → выжимка',
-    steps: ['Ищу документы', 'Вытаскиваю цифры', 'Сравниваю периоды', 'Собираю отчёт', 'Отправляю в Slack'] },
-  { id: 'trip', icon: '✈️', name: 'Поездка на выходные', desc: 'Билеты, отель, маршрут',
-    steps: ['Подбираю направления', 'Ищу билеты и отели', 'Собираю маршрут', 'Считаю бюджет', 'Кладу в календарь'] },
-  { id: 'learn', icon: '🎓', name: 'Учебный план', desc: 'Навык за 30 дней',
-    steps: ['Оцениваю уровень', 'Подбираю источники', 'Строю план', 'Ставлю напоминания', 'Открываю первый урок'] },
+/* ---------- действия над ответом ---------- */
+const byId = id => state.thread.find(m => m.id === id);
+function copyMsg(id) { const m = byId(id); if (!m) return; navigator.clipboard?.writeText(m.raw || '').then(() => toast('Скопировано')).catch(() => toast('Не вышло')); }
+function saveMsg(id) {
+  const m = byId(id); if (!m) return;
+  const body = `# ПУЛЬС — ${new Date().toLocaleString('ru-RU')}\n\n## Вопрос\n${m.q}\n\n## Ответ\n${m.raw}\n\n## Источники\n${(m.sources || []).map((s, i) => `${i + 1}. ${s.title} — ${s.url}`).join('\n')}\n`;
+  download('puls-' + Date.now() + '.md', body); toast('Файл скачан 💾');
+}
+function download(name, text) {
+  try {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+  } catch (e) { toast('Файл не собрать'); }
+}
+function speakMsg(id) {
+  const m = byId(id); if (!m) return;
+  const SR = window.speechSynthesis;
+  if (!SR) return toast('Нет озвучки');
+  SR.cancel();
+  const u = new SpeechSynthesisUtterance(String(m.raw || '').slice(0, 700));
+  u.lang = 'ru-RU'; u.rate = 1.05; SR.speak(u); toast('🔊 читаю…');
+}
+async function deeper(id) {
+  const m = byId(id); if (!m) return;
+  await ask('Разбери глубже: ' + (m.q || '').slice(0, 120) + ' — больше цифр, примеров и источников');
+}
+
+/* ============================================================
+   АГЕНТ: готовые миссии (настоящие, с реальными данными)
+   ============================================================ */
+const MISSIONS = [
+  { id: 'brief', icon: '🌅', name: 'Утренний брифинг', desc: 'Погода + новости + курсы за 20 секунд',
+    q: 'Сделай утренний брифинг: погода в Москве на сегодня, главные новости про технологии за неделю, курс биткоина. Коротко, пунктами, со ссылками.' },
+  { id: 'research', icon: '🔬', name: 'Ресёрч темы', desc: 'Википедия + HN + консилиум',
+    q: 'Исследуй тему: AI-агенты в браузере (Perplexity Comet, Dia, OpenAI Atlas). Что умеют, цены, чем отличаются, что выбрать. Дай источники.' },
+  { id: 'code', icon: '💻', name: 'Код + запуск', desc: 'Пишет и исполняет прямо тут',
+    q: 'Напиши на JavaScript функцию, которая считает дни до Нового года, и запусти её с выводом результата. Покажи ответ инструмента.' },
+  { id: 'monitor', icon: '📉', name: 'Следить за рынком', desc: 'CoinGecko + свежие новости',
+    q: 'Текущие курсы bitcoin, ethereum, solana и ton, плюс новости рынка за 2 недели. Выведи таблицей и добавь вывод: risk-on или risk-off.' },
+  { id: 'reader', icon: '📄', name: 'Прочитать сайт', desc: 'Вставь URL — дам выжимку', q: '' },
+  { id: 'art', icon: '🎨', name: 'Картинка', desc: 'Генерация по описанию',
+    q: 'Нарисуй неоновый ночной Токио под дождём, отражения на асфальте, кинематографично.' },
 ];
+
 function vAgent() {
   return `
   <div class="hero" style="padding:18px"><div class="orb"></div>
-    <h1 style="font-size:21px">🤖 <em>Агенты</em></h1>
-    <p>Ставлю задачу — делаю по шагам. Видно каждый шаг, можно остановить.</p>
+    <h1 style="font-size:21px">🤖 <em>Миссии</em></h1>
+    <p>Каждая миссия — это реальный вызов инструментов: план, сеть, данные, сверка моделей, отчёт со ссылками.</p>
   </div>
-  <div id="agentRun"></div>
-  <div class="h2">Готовые задачи</div>
-  ${AGENTS.map(a => `<div class="agent-card" onclick="runAgent('${a.id}')"><div class="ic">${a.icon}</div><div><b>${esc(a.name)}</b><p>${esc(a.desc)}</p></div></div>`).join('')}`;
-}
-async function runAgent(id) {
-  if (agentRunning) return toast('Агент уже работает');
-  const a = AGENTS.find(x => x.id === id); if (!a) return;
-  agentRunning = true; agentAbort = false; haptic(20);
-  view = 'agent'; render();
-  const box = $('#agentRun');
-  box.innerHTML = `
-    <div class="card" style="margin-bottom:14px">
-      <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
-        <div style="font-size:24px">${a.icon}</div>
-        <div style="flex:1"><b style="font-size:14px">${esc(a.name)}</b><div class="muted">работаю…</div></div>
-        <button class="btn ghost" style="padding:8px 12px;font-size:12px" onclick="stopAgent()">Стоп</button>
-      </div>
-      <div class="steps">${a.steps.map((s, i) => `<div class="step" id="st_${i}"><span class="bul">○</span><span>${esc(s)}</span></div>`).join('')}</div>
-      <div class="progress"><i id="pr"></i></div>
-    </div>`;
-  const main = $('#main'); if (main) main.scrollTop = 0;
-  for (let i = 0; i < a.steps.length; i++) {
-    if (agentAbort) break;
-    const el = document.getElementById('st_' + i);
-    if (el) { el.className = 'step now'; el.querySelector('.bul').textContent = '◐'; }
-    const pr = document.getElementById('pr'); if (pr) pr.style.width = Math.round((i / a.steps.length) * 100) + '%';
-    await sleep(700 + Math.random() * 500);
-    if (agentAbort) break;
-    if (el) { el.className = 'step done'; el.querySelector('.bul').textContent = '✓'; }
-    const pr2 = document.getElementById('pr'); if (pr2) pr2.style.width = Math.round(((i + 1) / a.steps.length) * 100) + '%';
-  }
-  const done = !agentAbort;
-  agentRunning = false; state.stats.agents++; save();
-  if (!done) return toast('Остановлено');
-  haptic([15, 30, 15]);
-  const card = box.querySelector('.card');
-  if (card) {
-    const m = card.querySelector('.muted'); if (m) m.textContent = 'готово';
-    card.insertAdjacentHTML('beforeend', `<div class="result-box"><b>✅ Готово</b><br>${agentResult(id)}</div>
-      <button class="btn wide" style="margin-top:10px" onclick="ask('${esc(agentQuestion(id))}')">Обсудить с консилиумом</button>`);
-  }
-  toast('Агент закончил ✅');
-}
-function agentResult(id) {
-  return {
-    buy: 'Нашёл лучшую цену и оформил. Трек сохранён, доставка завтра.',
-    book: 'Столик на 19:00 на 2 гостей, у окна. Подтверждение на почте.',
-    mail: '10 писем разобраны: 6 черновиков, 3 в архив, 1 задача.',
-    report: 'Отчёт на 1 страницу собран и отправлен в Slack.',
-    trip: 'Поездка собрана: билеты, отель, маршрут на 2 дня, бюджет.',
-    learn: 'План на 30 дней готов, первый урок открыт.',
-  }[id] || 'Готово.';
-}
-function agentQuestion(id) {
-  return {
-    buy: 'Как выбрать iPhone 17 Pro: на что смотреть?',
-    book: 'Что заказать в ресторане на ужин?',
-    mail: 'Как быстро разбирать почту каждый день?',
-    report: 'Какие метрики важны в отчёте?',
-    trip: 'Что взять в поездку на выходные?',
-    learn: 'Как учиться 30 дней без срывов?',
-  }[id] || 'Что дальше?';
-}
-function stopAgent() { agentAbort = true; toast('Останавливаю…'); }
 
-/* --- ЭКОСИСТЕМА --- */
-function vEco() {
-  const on = Object.values(state.apps).filter(Boolean).length;
-  return `
-  <div class="h2">◎ Экосистема <small>${on} из 8</small></div>
-  <div class="card"><p class="muted">Сервисы дают контекст: почту, календарь, файлы, задачи. Данные остаются на телефоне.</p></div>
-  <div class="card" style="margin-top:12px">
-    ${Object.keys(state.apps).map(k => `<div class="app-line"><div class="app-ic">${APP_ICON[k]}</div><div><b>${APP_NAME[k]}</b><p>${state.apps[k] ? 'подключено' : 'нажми, чтобы подключить'}</p></div><div class="switch ${state.apps[k] ? 'on' : ''}" onclick="toggleApp('${k}')"><i></i></div></div>`).join('')}
-  </div>
-  <div class="h2">🛠 Что это даёт</div>
-  <div class="grid2">
-    <div class="tile"><div class="ico">✉️</div><b>Почта</b><p>Черновики и разбор</p></div>
-    <div class="tile"><div class="ico">📅</div><b>Календарь</b><p>Планы и напоминания</p></div>
-    <div class="tile"><div class="ico">📁</div><b>Файлы</b><p>Поиск по документам</p></div>
-    <div class="tile"><div class="ico">💬</div><b>Команда</b><p>Отчёты в Slack</p></div>
-  </div>`;
-}
-function toggleApp(k) { state.apps[k] = !state.apps[k]; save(); haptic(); render(); toast((state.apps[k] ? 'Подключено: ' : 'Отключено: ') + APP_NAME[k]); }
-
-/* --- Я --- */
-function vMe() {
-  return `
-  <div class="h2">🧠 Память <small>${state.memory.length}</small></div>
+  <div class="h2">Своя задача</div>
   <div class="card">
-    ${state.memory.map(m => `<div class="mem"><span class="mtag">${esc(m.tag)}</span><span>${esc(m.text)}</span><button class="del" onclick="delMem('${m.id}')">✕</button></div>`).join('') || '<p class="muted">Пусто. Скажи «запомни…»</p>'}
-    <div style="display:flex;gap:7px;margin-top:12px">
-      <input class="field" id="memInput" placeholder="Что запомнить?" style="margin-top:0">
-      <button class="btn" onclick="addMem()">+</button>
+    <textarea class="field" id="taskInput" rows="2" style="margin-top:0" placeholder="Например: проверь цены на билеты Москва—Сочи в июле и сделай план на 3 дня"></textarea>
+    <button class="btn wide" style="margin-top:10px" onclick="runTaskInput()">🚀 Выполнить</button>
+    <div class="row" style="margin-top:9px">
+      <button class="chip" onclick="fillTask('Что обсуждают на Hacker News про OpenRouter')">HN про OpenRouter</button>
+      <button class="chip" onclick="fillTask('Сколько будет 7% от 1 250 000 и сколько это в месяц за 12 месяцев')">Финансы</button>
+      <button class="chip" onclick="fillTask('Найди лучший JSON-парсер на GitHub и покажи пример')">GitHub-поиск</button>
     </div>
   </div>
 
-  <div class="h2">🧩 Навыки</div>
-  <div class="grid2">${state.skills.map(s => `<div class="tile" onclick="runSkill('${s.id}')"><div class="ico">${s.icon}</div><b>${esc(s.name)}</b><p>${esc(s.desc)}</p></div>`).join('')}</div>
+  <div id="agentRun"></div>
 
-  <div class="h2">⚙️ Система</div>
-  <div class="card">
-    <div class="set"><div>Специалисты<small>Работают без ключей</small></div><span style="color:#8dffc0;font-size:12px;font-weight:700">4 активны</span></div>
-    <div class="set"><div>Сеть<small>Поиск фактов</small></div><span style="color:${online ? '#8dffc0' : '#ff8fb3'};font-size:12px;font-weight:700">${online ? 'онлайн' : 'офлайн'}</span></div>
-    <div class="set"><div>Вибро-отклик</div><div class="switch on" onclick="this.classList.toggle('on');haptic()"><i></i></div></div>
-    <div class="set"><div>Сброс<small>Очистит память и историю</small></div><button class="btn ghost" style="padding:9px 13px" onclick="resetAll()">Сброс</button></div>
-  </div>
-  <p class="muted" style="text-align:center;padding:16px 0 0">ПУЛЬС v4 · единый мозг</p>`;
+  ${state.runs.length ? `<div class="h2">История задач <small onclick="clearRuns()">очистить</small></div>
+  <div class="card">${state.runs.map(r => `<div class="run-row"><div class="run-ic">${r.icon}</div><div><b>${esc(r.title)}</b><span>${esc(r.when)} · ${r.note}</span></div></div>`).join('')}</div>` : ''}
+
+  <div class="h2">Миссии в один тап</div>
+  ${MISSIONS.map(m => `<div class="agent-card" onclick="runMission('${m.id}')"><div class="ic">${m.icon}</div><div><b>${esc(m.name)}</b><p>${esc(m.desc)}</p></div></div>`).join('')}`;
 }
-function addMem() { const v = $('#memInput').value.trim(); if (!v) return; state.memory.push({ id: uid(), text: v, tag: 'факт' }); save(); render(); toast('Запомнил ✅'); }
+function fillTask(t) { const el = $('#taskInput'); if (el) { el.value = t; el.focus(); } }
+function clearRuns() { state.runs = []; save(); render(); }
+function runTaskInput() { const v = ($('#taskInput').value || '').trim(); if (!v) return toast('Опиши задачу'); ask(v); }
+function runMission(id) {
+  const m = MISSIONS.find(x => x.id === id); if (!m) return;
+  if (id === 'reader') { const url = $('#addr') ? $('#addr').value.trim() : ''; if (url) return ask('Прочитай и сделай выжимку: ' + url); view = 'chat'; render(); return toast('Вставь ссылку в верхнюю строку'); }
+  ask(m.q);
+}
+
+/* ============================================================
+   ЭКОСИСТЕМА / ДИАГНОСТИКА
+   ============================================================ */
+function vEco() {
+  return `
+  <div class="h2">🧰 Экосистема</div>
+  <div class="card"><p style="font-size:12.5px;color:var(--muted);margin:0">Тап по приложению отправляет агенту реальную задачу. Ниже — диагностика: какие бесплатные источники отвечают с твоего телефона.</p></div>
+  ${APPS.map(a => `<div class="agent-card" onclick="ask('${esc(a.q).replace(/'/g, '')}')"><div class="ic">${a.icon}</div><div><b>${esc(a.name)}</b><p>${esc(a.q)}</p></div></div>`).join('')}
+
+  <div class="h2">🩺 Диагностика сети <small onclick="checkNet()">проверить</small></div>
+  <div class="card" id="netbox">${(state.net || []).length ? netHTML(state.net) : '<div class="muted">Нажми «проверить» — агент прощупает каждый источник и покажет задержку.</div>'}</div>
+
+  <div class="h2">🧠 Как это устроено</div>
+  <div class="card steps-explain">
+    <div><b>1. План.</b> Роутер по вопросу решает, какие инструменты нужны. Модель может добавить второй угол атаки.</div>
+    <div><b>2. Добыча.</b> Вызовы идут параллельно, в трейсе видно каждый: аргумент, статус, длительность.</div>
+    <div><b>3. Консилиум.</b> 2–3 модели отвечают по собранным данным. Берётся полный ответ, остальные — в раскрывашках.</div>
+    <div><b>4. Сверка.</b> Отдельный проход ищет утверждения без опоры в данных и показывает их тебе.</div>
+    <div><b>5. Источники.</b> Ответ содержит [1] [2] со ссылками, а не «по моему мнению».</div>
+  </div>`;
+}
+function netHTML(rows) {
+  return rows.map(r => `<div class="pingrow ${r.ok ? 'ok' : 'bad'}"><span>${r.icon}</span><b>${esc(r.name)}</b><div class="bar"><i style="width:${r.ok ? Math.max(12, Math.min(100, 120 - r.ms / 60)) : 100}%"></i></div><em>${r.ok ? r.ms + ' мс' : 'нет'}</em></div>`).join('');
+}
+async function checkNet() {
+  if (view !== 'eco') { view = 'eco'; render(); }
+  const box = $('#netbox'); if (!box) return;
+  box.innerHTML = '<div class="muted">Прощупываю 8 источников…</div>';
+  const list = [
+    { name: 'Wikipedia', icon: '📚', fn: () => tget('https://ru.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*', { timeout: 8000 }) },
+    { name: 'Pollinations AI', icon: '🧠', fn: () => jget('https://text.pollinations.ai/models', { timeout: 8000 }) },
+    { name: 'Open-Meteo', icon: '🌤', fn: () => jget('https://api.open-meteo.com/v1/forecast?latitude=55&longitude=37&current=temperature_2m', { timeout: 8000 }) },
+    { name: 'CoinGecko', icon: '💱', fn: () => jget('https://api.coingecko.com/api/v3/ping', { timeout: 8000 }) },
+    { name: 'GitHub API', icon: '🐙', fn: () => jget('https://api.github.com/zen', { timeout: 8000 }) },
+    { name: 'Hacker News', icon: '🗣', fn: () => jget('https://hn.algolia.com/api/v1/search?query=ai&hitsPerPage=1', { timeout: 8000 }) },
+    { name: 'Jina Reader', icon: '📄', fn: () => tget('https://r.jina.ai/https://example.com', { timeout: 10000 }) },
+    { name: 'AllOrigins прокси', icon: '🔀', fn: () => tget('https://api.allorigins.win/raw?url=' + enc('https://example.com'), { timeout: 10000 }) },
+  ];
+  const res = await Promise.all(list.map(async x => {
+    const t0 = Date.now();
+    try { const v = await x.fn(); return { name: x.name, icon: x.icon, ok: !!v, ms: Date.now() - t0 }; }
+    catch (e) { return { name: x.name, icon: x.icon, ok: false, ms: Date.now() - t0 }; }
+  }));
+  state.net = res; save();
+  const nb = $('#netbox'); if (nb) nb.innerHTML = netHTML(res);
+  const good = res.filter(r => r.ok).length;
+  toast(good + ' из ' + res.length + ' источников отвечают');
+}
+
+/* ============================================================
+   Я: память, режимы, turbo-ключ (опция)
+   ============================================================ */
+function vMe() {
+  const st = state.settings;
+  return `
+  <div class="hero" style="padding:16px"><div class="orb"></div>
+    <h1 style="font-size:20px">☺ <em>Я и настройки</em></h1>
+    <p>Всё хранится локально в телефоне. Ничего не уходит на сервер, кроме запросов к открытым API.</p>
+  </div>
+
+  <div class="h2">Режимы</div>
+  <div class="card">
+    <div class="switchrow"><div><b>🧠 Консилиум и самопроверка</b><span>несколько моделей + сверка с данными</span></div><button class="sw ${st.deep ? 'on' : ''}" onclick="setSetting('deep', ${!st.deep})">${st.deep ? 'вкл' : 'выкл'}</button></div>
+    <div class="switchrow"><div><b>🔗 Показывать источники</b><span>ссылки [1] [2] под ответом</span></div><button class="sw ${st.citations ? 'on' : ''}" onclick="setSetting('citations', ${!st.citations})">${st.citations ? 'вкл' : 'выкл'}</button></div>
+    <div class="switchrow"><div><b>🔊 Озвучивать ответы</b><span>кнопка «озвучить» в каждом ответе</span></div><button class="sw ${st.voice ? 'on' : ''}" onclick="setSetting('voice', ${!st.voice})">${st.voice ? 'вкл' : 'выкл'}</button></div>
+  </div>
+
+  <div class="h2">Turbo-мозг <small>по желанию</small></div>
+  <div class="card">
+    <p style="margin:0 0 9px;font-size:12.5px;color:var(--muted)">Без ключа работают бесплатные модели — агент полноценный. С бесплатным ключом <b>OpenRouter</b> к плану подключатся топ-модели (Claude Sonnet, DeepSeek-R1, GPT-4o) — ответы заметно сильнее в сложных задачах. Ключ хранится только в этом браузере.</p>
+    <input class="field" id="keyInput" style="margin-top:0" type="password" inputmode="text" placeholder="sk-or-v1-… (необязательно)" value="${esc(st.key)}">
+    <div class="row" style="margin-top:9px">
+      <button class="chip" onclick="setBrain('free')">🪶 бесплатно</button>
+      <button class="chip ${st.brain === 'turbo' ? 'on' : ''}" onclick="setBrain('turbo')">⚡ turbo</button>
+      <button class="chip" onclick="saveKey()">💾 сохранить</button>
+      <a class="chip" href="https://openrouter.ai/keys" target="_blank" rel="noopener">🔑 взять ключ</a>
+    </div>
+    <div class="muted" style="margin-top:8px">Сейчас: ${st.key ? 'ключ задан · режим ' + st.brain : 'без ключа · бесплатные модели'}</div>
+  </div>
+
+  <div class="h2">🧷 Память <small>${state.memory.length}</small></div>
+  <div class="card">
+    <input class="field" id="memInput" style="margin-top:0" placeholder="Например: я в Белостоке, аллергия на орехи">
+    <button class="btn wide" style="margin-top:9px" onclick="addMem()">Запомнить</button>
+    ${state.memory.slice(0, 12).map(m => `<div class="mem"><span>${esc(m.text)}</span><i onclick="delMem('${m.id}')">✕</i></div>`).join('') || '<div class="muted">Пока пусто</div>'}
+  </div>
+
+  <div class="h2">Статистика</div>
+  <div class="stats">
+    <div class="stat"><b>${state.stats.asks}</b><span>вопросов</span></div>
+    <div class="stat"><b>${state.stats.tools}</b><span>API-вызовов</span></div>
+    <div class="stat"><b>${state.stats.evidence}</b><span>порций данных</span></div>
+    <div class="stat"><b>${state.stats.models}</b><span>ответов ИИ</span></div>
+  </div>
+
+  <div class="row" style="margin-top:14px">
+    <button class="btn ghost" onclick="exportChat()">⤓ Весь чат в файл</button>
+    <button class="btn ghost" onclick="resetAll()">⟲ Сброс</button>
+  </div>
+  <p class="muted" style="text-align:center;padding:14px 0">ПУЛЬС v5 · ${online ? 'сеть есть' : 'офлайн'}</p>`;
+}
+function setSetting(k, v) { state.settings[k] = v; save(); haptic(); render(); toast('Готово'); }
+function setBrain(v) { state.settings.brain = v; save(); render(); toast(v === 'turbo' ? '⚡ turbo-режим' : '🪶 бесплатный режим'); }
+function saveKey() {
+  const el = $('#keyInput'); if (!el) return;
+  state.settings.key = el.value.trim(); save();
+  toast(state.settings.key ? '🔑 Ключ сохранён, включаю turbo' : 'Ключ убран');
+  if (state.settings.key) state.settings.brain = 'turbo';
+  render();
+}
+function addMem() {
+  const el = $('#memInput'); const v = (el?.value || '').trim(); if (!v) return;
+  TOOLS.remember.run(v); render(); toast('Запомнил ✅');
+}
 function delMem(id) { state.memory = state.memory.filter(m => m.id !== id); save(); render(); }
+function exportChat() {
+  const body = state.thread.map(m => m.role === 'user' ? `\n## ${m.text}\n` : `\n${m.raw || ''}\n\nИсточники: ${(m.sources || []).map(s => s.url).join(' , ')}\n`).join('\n');
+  if (!body.trim()) return toast('Чат пуст');
+  download('puls-chat-' + Date.now() + '.md', '# Мой диалог с ПУЛЬС\n' + body); toast('Скачал ⤓');
+}
 function resetAll() { localStorage.removeItem(LS); location.reload(); }
 
 /* ============================================================
-   ДЕЙСТВИЯ
+   ОТПРАВКА ВОПРОСА
    ============================================================ */
-function go(v) { view = v; render(); haptic(); }
-function runSkill(id) {
-  const map = {
-    sum: 'Сожми в 5 тезисов: что такое AI-браузеры и зачем они',
-    shop: 'Сравни цены на iPhone 17 Pro и скажи, где дешевле',
-    mail: 'Напиши черновик ответа клиенту, который просит скидку',
-    meet: 'Подготовь меня к встрече по проекту: какие вопросы задать',
-    study: 'Объясни как работает нейросеть, как ребёнку',
-    code: 'Напиши функцию на JavaScript: парсинг CSV с ошибками',
-  };
-  ask(map[id] || 'Помоги');
-}
 async function ask(text) {
-  if (view !== 'chat') { view = 'chat'; render(); }
-  state.thread.push({ role: 'user', text });
-  save(); render();
+  const q = String(text || '').trim(); if (!q) return;
+  if (running) return toast('Агент уже думает — нажми ✕, чтобы остановить');
+  running = true; abort = false; netPenalty = 0;
 
-  const box = $('#chatbox');
-  const node = document.createElement('div');
-  node.className = 'msg ai';
-  node.innerHTML = `<div class="stage"><span class="pulse-dot"></span><span class="stage-text">Думаю…</span></div>`;
-  box.appendChild(node); scrollChat();
+  const id = uid();
+  state.thread.push({ role: 'user', text: q });
+  state.thread.push({ id, role: 'ai', live: true, q, stage: 'закладываю план…', traceRows: [] });
+  state.stats.asks++; save();
+  if (view !== 'chat') view = 'chat';
+  render(); scrollChat(); haptic(14);
+  setSendState(true);
 
-  const onStage = (icon, txt) => {
-    const t = node.querySelector('.stage-text');
-    if (t) t.innerHTML = `${icon} ${esc(txt)}`;
-    scrollChat();
-  };
-
+  const m = byId(id);
   try {
-    const res = await askSystem(text, onStage);
-    state.thread.push({ role: 'ai', html: res.html, badges: res.badges, consensus: res.consensus, src: res.sources && res.sources.length ? res.sources.map(s => s.url) : (res.src || []) });
-    save(); render(); scrollChat();
+    await runQuestion(q, m);
+    if (m.live) { Object.assign(m, finishLocal(q, [], Date.now())); }
+    if (!m.live && m.raw) {
+      state.runs.unshift({ icon: '✦', title: q.slice(0, 48), when: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }), note: (m.tools || 0) + ' инстр. · ' + (m.sources || []).length + ' ист.' });
+      state.runs = state.runs.slice(0, 8);
+    }
+    save();
   } catch (e) {
-    const res = localBrain(text);
-    state.thread.push({ role: 'ai', html: res.html, badges: [], src: res.src || [] });
-    save(); render();
+    Object.assign(m, finishLocal(q, [], Date.now()));
+    m.html += '<div class="muted" style="margin-top:8px">сбой: ' + esc(e.message) + '</div>';
+    save();
+  } finally {
+    running = false;
+    setSendState(false);
+    repaint(id, true);
+    scrollChat();
   }
 }
-
-function doSearch() {
-  const v = $('#addr').value.trim(); if (!v) return;
-  $('#addr').value = '';
-  ask(v);
-}
-function voice() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return toast('Голос не поддерживается');
-  const r = new SR(); r.lang = 'ru-RU';
-  toast('🎤 Говори…', 4000);
-  r.onresult = e => { const t = e.results[0][0].transcript; ask(t); };
-  r.onerror = () => toast('Не расслышал');
-  r.start();
-}
-function haptic(ms = 8) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
-function toast(text, ms = 2200) {
-  const box = $('#toasts'); const t = document.createElement('div');
-  t.className = 'toast'; t.textContent = text; box.appendChild(t);
-  setTimeout(() => { t.style.opacity = '0'; t.style.transition = '.3s'; setTimeout(() => t.remove(), 320); }, ms);
+function stopAgent() { abort = true; toast('Останавливаю…'); }
+function setSendState(busy) {
+  const b = $('#sendBtn'); if (!b) return;
+  b.textContent = busy ? '✕' : '➤';
+  b.classList.toggle('busy', !!busy);
 }
 
 /* ============================================================
@@ -543,38 +1149,74 @@ function send() {
   ta.value = ''; ta.style.height = 'auto';
   ask(v);
 }
+function doSearch() {
+  const v = ($('#addr')?.value || '').trim(); if (!v) return;
+  $('#addr').value = '';
+  ask(v);
+}
+function voice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return toast('Браузер не слушает голос — набери текстом');
+  const r = new SR(); r.lang = 'ru-RU'; r.interimResults = false;
+  toast('🎤 Говори…', 5000);
+  r.onresult = e => ask(e.results[0][0].transcript);
+  r.onerror = () => toast('Не расслышал');
+  r.start();
+}
+function haptic(ms = 8) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+function toast(text, ms = 2300) {
+  const box = $('#toasts'); if (!box) return;
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = text; box.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = '.3s'; setTimeout(() => t.remove(), 320); }, ms);
+}
+
 function splash() {
   const el = document.createElement('div');
   el.className = 'splash';
   el.innerHTML = `
     <div class="big">◉</div>
-    <h1>ПУЛЬС<br><em>единый мозг</em></h1>
-    <p>Не одна модель.<br>Консилиум из нескольких — и роутер,<br>который решает за тебя.</p>
+    <h1>ПУЛЬС<br><em>агент, а не чат-бот</em></h1>
+    <p>План → инструменты → данные → консилиум моделей → ответ со ссылками.</p>
     <div class="feat">
-      <div><span>🧠</span>Reasoner — логика и анализ</div>
-      <div><span>💻</span>Coder — рабочий код</div>
-      <div><span>✍️</span>Writer — живые тексты</div>
-      <div><span>🌐</span>Researcher — факты с источниками</div>
+      <div><span>📚</span>Википедия и новости: реальные источники</div>
+      <div><span>🌤</span>Погода, курсы, GitHub, HN — живые API</div>
+      <div><span>▶️</span>JavaScript исполняется прямо в браузере</div>
+      <div><span>🧠</span>Несколько моделей сверяют ответы</div>
     </div>
     <button class="btn wide" style="padding:15px" onclick="startApp()">Войти 🚀</button>`;
-  document.body.appendChild(el);
   el.style.position = 'fixed';
+  document.body.appendChild(el);
 }
 function startApp() {
   state.onboarded = true; save();
-  const el = $('.splash'); if (el) { el.style.transition = '.4s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 400); }
+  const el = $('.splash');
+  if (el) { el.style.transition = '.4s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 400); }
   view = 'home'; render(); haptic(20);
+  jget('https://text.pollinations.ai/models', { timeout: 6000 }).then(v => { if (!online) { online = true; render(); } state.modelsCount = Array.isArray(v) ? v.length : 0; save(); }).catch(() => {});
 }
 function init() {
-  $('#mainInner') || ($('#main').innerHTML = '<div id="mainInner"></div>');
+  if (booted) return;
+  booted = true;
+  if (!$('#mainInner')) $('#main')?.insertAdjacentHTML('beforeend', '<div id="mainInner"></div>');
   $$('.bnav button').forEach(b => b.onclick = () => go(b.dataset.id));
-  $('#sendBtn').onclick = send;
-  $('#goBtn').onclick = doSearch;
-  $('#micBtn').onclick = voice;
-  $('#addr').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
-  window.addEventListener('online', () => { online = true; });
-  window.addEventListener('offline', () => { online = false; });
+  $('#sendBtn') && ($('#sendBtn').onclick = () => { if (running) { abort = true; toast('Останавливаю…'); return; } send(); });
+  $('#goBtn') && ($('#goBtn').onclick = doSearch);
+  $('#micBtn') && ($('#micBtn').onclick = voice);
+  $('#addr')?.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+  window.addEventListener('online', () => { online = true; render(); });
+  window.addEventListener('offline', () => { online = false; render(); });
   if (!state.onboarded) splash(); else render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
+function go(v) { view = v; render(); haptic(); }
 document.addEventListener('DOMContentLoaded', init);
+
+/* отладочный вход: в консоли браузера можно тыкать в движок руками */
+window.PULS = {
+  state, TOOLS, POOL, ROUTES,
+  ask, go, stop: () => { abort = true; },
+  plan: q => makePlan(q),
+  ask2: async q => { const m = { id: uid(), role: 'ai', live: true, q, stage: '', traceRows: [] }; state.thread.push(m); await runQuestion(q, m); return m; },
+  net: () => checkNet(),
+};
