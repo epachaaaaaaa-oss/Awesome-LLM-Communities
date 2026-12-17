@@ -332,3 +332,10 @@ select.field{appearance:none}
 .rawblk pre{margin:0;white-space:pre-wrap;word-break:break-word;font-size:11.5px;color:#dff7e8;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.5}
 
 .council-strip .spec .mono{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;color:#8ab4ff}
+
+.netsum{font-size:11.5px;font-weight:700;padding:7px 10px;border-radius:10px;margin-bottom:8px}
+.netsum.ok{background:rgba(34,197,94,.14);color:#5ddba0;border:1px solid rgba(34,197,94,.3)}
+.netsum.mid{background:rgba(255,180,60,.14);color:#ffcf7a;border:1px solid rgba(255,180,60,.3)}
+.netsum.bad{background:rgba(239,68,68,.14);color:#ff8f8f;border:1px solid rgba(239,68,68,.3)}
+.pingrow.slow .bar i{background:linear-gradient(90deg,#f59e0b,#fde047)}
+.pingrow.slow em{color:#ffcf7a}

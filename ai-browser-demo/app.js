@@ -143,7 +143,8 @@ async function callModel(key, task, ctx = '', opt = {}) {
     if (state.settings.key) continue; // с ключом второй транспорт не нужен
     // 2) простой GET (работает даже когда POST режет прокси)
     try {
-      const p = msgs.filter(m => m.role === 'user').map(m => m.content).join('\n\n');
+      let p = msgs.filter(m => m.role === 'user').map(m => m.content).join('\n\n');
+      if (p.length > 1500) p = p.slice(0, 1500); // GET-транспорт: URL не бесконечный
       const r = await req(`https://text.pollinations.ai/${enc(p)}?model=${enc(model)}`, { timeout });
       if (r.ok) {
         const txt = (await r.text()).trim();
@@ -192,6 +193,23 @@ async function callModelStream(key, task, ctx, onDelta, timeout = 26000) {
   return txt;
 }
 
+/* прокси-цепочка: что живо на телефоне, то и используем */
+const PROXIES = [
+  u => 'https://r.jina.ai/' + u,
+  u => 'https://api.codetabs.com/v1/proxy?quest=' + enc(u),
+  u => 'https://api.allorigins.win/raw?url=' + enc(u),
+];
+async function viaProxy(url, timeout = 12000) {
+  for (const make of PROXIES) {
+    try {
+      const t = await tget(make(url), { timeout });
+      if (t && t.length > 200) return t;
+    } catch (e) {}
+  }
+  return '';
+}
+const stripHtml = t => String(t).replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/[ \t]{2,}/g, ' ').replace(/\n{2,}/g, '\n').trim();
+
 /* ============================================================
    ИНСТРУМЕНТЫ — настоящие, живые, без ключей
    Каждый возвращает {ok, text, items, sources}
@@ -228,14 +246,45 @@ const TOOLS = {
     icon: '📄', name: 'read', args: 'url',
     async run(url) {
       const u = /^https?:\/\//i.test(url) ? url : 'https://' + url;
-      let txt = '';
-      try { txt = await tget('https://r.jina.ai/' + u, { timeout: 15000 }); } catch (e) {}
-      if (!txt || txt.length < 200) {
-        try { const raw = await tget('https://api.allorigins.win/raw?url=' + enc(u), { timeout: 12000 }); txt = raw.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); } catch (e) {}
-      }
+      let txt = await viaProxy(u, 14000);
+      if (/<[a-z!]/i.test(txt)) txt = stripHtml(txt).replace(/\s+/g, ' ');
       txt = String(txt || '').trim();
       if (txt.length < 120) return { ok: false, text: 'Страница не читается: ' + host(u) };
       return R(txt.slice(0, 4000), { sources: [{ title: host(u), url: u }], items: [{ title: host(u), snippet: txt.slice(0, 260), url: u }] });
+    },
+  },
+
+  /* --- обычный веб-поиск: DDG/Bing через reader, отдаёт реальные ссылки --- */
+  web: {
+    icon: '🔍', name: 'web', args: 'запрос',
+    async run(q) {
+      const tries = [
+        'https://html.duckduckgo.com/html/?q=' + enc(q),
+        'https://www.bing.com/search?q=' + enc(q),
+        'https://search.marginalia.nu/search?query=' + enc(q),
+      ];
+      for (const target of tries) {
+        let t = '';
+        try { t = await tget('https://r.jina.ai/' + target, { timeout: 13000 }); } catch (e) { continue; }
+        if (!t || t.length < 140) continue;
+        const items = [];
+        const re = /\[([^\]]{7,130})\]\((https?:\/\/[^)\s]+)\)/g;
+        let m;
+        while ((m = re.exec(t))) {
+          let url = m[2];
+          const du = url.match(/[?&]uddg=([^&]+)/);
+          if (du) { try { url = decodeURIComponent(du[1]); } catch (e) {} }
+          if (/duckduckgo|microsoft|bing\.com|jina|\.(png|jpg|jpeg|css|svg|ico|pdf)$/i.test(url)) continue;
+          if (items.some(i => i.url === url)) continue;
+          items.push({ title: m[1].trim(), snippet: '', url });
+          if (items.length >= 5) break;
+        }
+        if (items.length >= 2) {
+          return R(items.map((x, i) => `[${i + 1}] ${x.title} — ${x.url}`).join('\n'),
+            { items, sources: items.map(x => ({ title: host(x.url), url: x.url })) });
+        }
+      }
+      return { ok: false, text: 'веб-поиск не отдал результатов' };
     },
   },
 
@@ -301,9 +350,9 @@ const TOOLS = {
   news: {
     icon: '📰', name: 'news', args: 'тема',
     async run(q) {
-      let xml = '';
       const url = `https://news.google.com/rss/search?q=${enc(q + ' when:14d')}&hl=ru&gl=RU&ceid=RU:ru`;
-      try { xml = await tget('https://api.allorigins.win/raw?url=' + enc(url), { timeout: 12000 }); } catch (e) {}
+      let xml = await viaProxy(url, 13000);
+      if (xml && !xml.includes('<item')) xml = stripHtml(xml);
       if (!xml || !xml.includes('<item')) return { ok: false, text: 'Новости не пришли' };
       const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map(m => {
         const b = m[1];
@@ -312,6 +361,18 @@ const TOOLS = {
         const d = (b.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || '';
         return { title: t.trim(), snippet: d.trim(), url: l.trim() };
       }).filter(x => x.title);
+      if (!items.length) {
+        const re = /\[([^\]]{10,140})\]\((https?:\/\/[^)\s]+)\)/g;
+        let m;
+        while ((m = re.exec(xml))) {
+          const url = m[2];
+          if (/news\.google|google\.com\/$|\.(png|jpg|css|svg|ico)/i.test(url)) continue;
+          const title = m[1].trim();
+          if (title.length < 12 || /google|помощь|услов/i.test(title)) continue;
+          items.push({ title, snippet: 'через reader', url });
+          if (items.length >= 6) break;
+        }
+      }
       if (!items.length) return { ok: false, text: 'Новости не распались' };
       return R(items.map((x, i) => `[${i + 1}] ${x.title} (${x.snippet})`).join('\n'), { items, sources: items.map(x => ({ title: host(x.url) || 'news.google.com', url: x.url })) });
     },
@@ -451,10 +512,10 @@ const ROUTES = [
   { id: 'github', test: q => /github|гитхаб|репозитори|библиотек|пакет|звёзд|исходник|open source|фреймворк|скачать/i.test(q) || W('npm').test(q), steps: [{ tool: 'github', arg: q => q.replace(/.*(найди|топ|лучши\w+|каки\w+|покажи)/i, '').replace(/\bна (github|гитхаб)\b/gi, '').replace(/(топ |лучши\w+ )/i, '').replace(/\bдля\b/g, ' ').replace(/\b(библиотек|библиотеки|пакет\w*|инструмент\w*)\b/gi, '$1').trim() || q }], keys: ['coder', 'reason'], label: 'ищу реальные репозитории' },
   { id: 'build', test: q => /запусти|выполни|исполни|проверь код|протестиру|покажи вывод/i.test(q), steps: [{ tool: 'build' }], keys: ['coder', 'reason'], label: 'пишу код и исполняю его' },
   { id: 'code', test: q => (/функц|скрипт|javascript|typescript|python|sql|regex|алгоритм|баг|ошибк|класс/i.test(q) || W('код', 'api', 'метод').test(q)) && !/объясни|как работает|что такое|простыми словами|почему|почему/i.test(q), steps: [{ tool: 'github', arg: q => q.slice(0, 60) }], keys: ['coder', 'reason'], label: 'код + существующие решения' },
-  { id: 'compare', test: q => /сравн|что лучше|рейтинг|выбрать|дешевле|чем отличается/i.test(q) || W('vs', 'топ', 'или').test(q), steps: [{ tool: 'wiki' }, { tool: 'hn', arg: q => q.slice(0, 50) }], keys: ['reason', 'researcher'], label: 'сравниваю по источникам' },
+  { id: 'compare', test: q => /сравн|что лучше|рейтинг|выбрать|дешевле|чем отличается/i.test(q) || W('vs', 'топ', 'или').test(q), steps: [{ tool: 'wiki' }, { tool: 'web', arg: q => q.slice(0, 60) }], keys: ['reason', 'researcher'], label: 'сравниваю по источникам' },
   { id: 'math', test: q => /\d\s*[-+*/]\s*\d|посчитай|сколько будет|процент|\d+\s*%|\d+\s*(usd|\$|€|₽)/i.test(q), steps: [{ tool: 'calc' }], keys: ['reason'], label: 'считаю точно' },
-  { id: 'research', test: q => /как работает|почему|зачем|объясни|что такое|кто такой|история|наука|технолог|из чего|чем отличается/i.test(q), steps: [{ tool: 'wiki' }], keys: ['reason', 'researcher'], label: 'факты из источников' },
-  { id: 'default', test: () => true, steps: [{ tool: 'wiki' }], keys: ['reason', 'writer'], label: 'думаю' },
+  { id: 'research', test: q => /как работает|почему|зачем|объясни|что такое|кто такой|история|наука|технолог|из чего|чем отличается/i.test(q), steps: [{ tool: 'wiki' }, { tool: 'web', arg: q => q.slice(0, 60) }], keys: ['reason', 'researcher'], label: 'факты из источников' },
+  { id: 'default', test: () => true, steps: [{ tool: 'wiki' }, { tool: 'web', arg: q => q.slice(0, 60) }], keys: ['reason', 'writer'], label: 'думаю' },
 ];
 
 function classify(q) {
@@ -473,7 +534,7 @@ async function makePlan(q) {
     plan.push({ tool: st.tool, silent: !!st.silent, arg: typeof st.arg === 'function' ? st.arg(q) : q });
   }
   // модель может добавить второй угол атаки — это уже настоящий агент
-  if (state.settings.deep && netPenalty < 3 && !['read', 'math', 'image', 'remember', 'build'].includes(route.id) && q.length > 24) {
+  if (state.settings.deep && netPenalty < 3 && !['read', 'math', 'image', 'remember', 'build', 'weather', 'crypto'].includes(route.id) && q.length > 24) {
     const hint = await callModel('reason',
       `Вопрос: ${q}\nУже будут вызваны инструменты: ${plan.map(p => p.tool).join(', ')}.\nЕсли нужен ещё ОДИН вызов из этого списка: wiki, news, hn, github, crypto, weather, read — верни строку "tool|аргумент". Если не нужен — верни "нет". Только одна строка.`,
       '', { timeout: 11000 });
@@ -736,6 +797,24 @@ async function runQuestion(q, m) {
   };
 
   const ev = await gather(q, plan, onEvent);
+
+  // читаем одну лучшую найденную страницу целиком — как делает Perplexity из выдачи берём одну живую ссылку и читаем целиком
+  if (state.settings.deep && netPenalty < 3 && !abort) {
+    const cand = ev.flatMap(e => e.items || []).map(i => i.url).filter(u => u && !/wikipedia|news\.google/.test(u));
+    const already = ev.some(e => e.tool === 'read');
+    if (cand.length && !already) {
+      const t0 = Date.now();
+      onEvent({ icon: '📄', name: 'read', arg: host(cand[0]), status: 'run' });
+      const page = await TOOLS.read.run(cand[0]).catch(() => null);
+      if (page && page.ok) {
+        ev.push({ tool: 'read', text: page.text, sources: page.sources, items: [] });
+        onEvent({ icon: '📄', name: 'read', arg: host(cand[0]), status: 'ok', ms: Date.now() - t0, note: page.text.length + ' знаков' });
+      } else {
+        onEvent({ icon: '📄', name: 'read', arg: host(cand[0]), status: 'fail', ms: Date.now() - t0, note: 'страница не отдалась' });
+      }
+    }
+  }
+
   const sources = collectSources(ev);
   const keepTrace = () => ({ trace: (m.traceRows || []).map(r => ({ n: r.name, s: r.status === 'fail' ? 'fail' : 'ok', arg: r.arg })) });
   if (abort) { m.live = false; m.html = '<div class="muted">Остановлено.</div>'; m.raw = ''; repaint(m.id, true); return; }
@@ -989,26 +1068,30 @@ function vEco() {
   </div>`;
 }
 function netHTML(rows) {
-  return rows.map(r => `<div class="pingrow ${r.ok ? 'ok' : 'bad'}"><span>${r.icon}</span><b>${esc(r.name)}</b><div class="bar"><i style="width:${r.ok ? Math.max(12, Math.min(100, 120 - r.ms / 60)) : 100}%"></i></div><em>${r.ok ? r.ms + ' мс' : 'нет'}</em></div>`).join('');
+  const good = rows.filter(r => r.ok).length;
+  return `<div class="netsum ${good >= 7 ? 'ok' : good >= 4 ? 'mid' : 'bad'}">${good} из ${rows.length} каналов отвечают${good < rows.length ? ' · мёртвые агент просто пропускает' : ''}</div>` +
+    rows.map(r => `<div class="pingrow ${r.ok ? (r.slow ? 'slow' : 'ok') : 'bad'}"><span>${r.icon}</span><b>${esc(r.name)}</b><div class="bar"><i style="width:${r.ok ? Math.max(10, Math.min(100, 130 - r.ms / 40)) : 100}%"></i></div><em>${r.ok ? r.ms + ' мс' : 'нет'}</em></div>`).join('');
 }
 async function checkNet() {
   if (view !== 'eco') { view = 'eco'; render(); }
   const box = $('#netbox'); if (!box) return;
-  box.innerHTML = '<div class="muted">Прощупываю 8 источников…</div>';
+  box.innerHTML = '<div class="muted">Прощупываю 10 каналов…</div>';
   const list = [
-    { name: 'Wikipedia', icon: '📚', fn: () => tget('https://ru.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*', { timeout: 8000 }) },
-    { name: 'Pollinations AI', icon: '🧠', fn: () => jget('https://text.pollinations.ai/models', { timeout: 8000 }) },
-    { name: 'Open-Meteo', icon: '🌤', fn: () => jget('https://api.open-meteo.com/v1/forecast?latitude=55&longitude=37&current=temperature_2m', { timeout: 8000 }) },
-    { name: 'CoinGecko', icon: '💱', fn: () => jget('https://api.coingecko.com/api/v3/ping', { timeout: 8000 }) },
-    { name: 'GitHub API', icon: '🐙', fn: () => jget('https://api.github.com/zen', { timeout: 8000 }) },
-    { name: 'Hacker News', icon: '🗣', fn: () => jget('https://hn.algolia.com/api/v1/search?query=ai&hitsPerPage=1', { timeout: 8000 }) },
-    { name: 'Jina Reader', icon: '📄', fn: () => tget('https://r.jina.ai/https://example.com', { timeout: 10000 }) },
-    { name: 'AllOrigins прокси', icon: '🔀', fn: () => tget('https://api.allorigins.win/raw?url=' + enc('https://example.com'), { timeout: 10000 }) },
+    { name: 'Wikipedia', icon: '📚', fast: 1200, fn: () => jget('https://ru.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*', { timeout: 9000 }) },
+    { name: 'Pollinations AI', icon: '🧠', fast: 1500, fn: () => jget('https://text.pollinations.ai/models', { timeout: 9000 }) },
+    { name: 'Open-Meteo', icon: '🌤', fast: 1200, fn: () => jget('https://api.open-meteo.com/v1/forecast?latitude=55&longitude=37&current=temperature_2m', { timeout: 9000 }) },
+    { name: 'CoinGecko', icon: '💱', fast: 1500, fn: () => jget('https://api.coingecko.com/api/v3/search?query=bitcoin', { timeout: 9000 }) },
+    { name: 'GitHub API', icon: '🐙', fast: 1500, fn: () => jget('https://api.github.com/rate_limit', { timeout: 9000 }) },
+    { name: 'Hacker News', icon: '🗣', fast: 2000, fn: () => jget('https://hn.algolia.com/api/v1/search?query=ai&hitsPerPage=1', { timeout: 9000 }) },
+    { name: 'Jina Reader', icon: '📄', fast: 2500, fn: () => tget('https://r.jina.ai/https://example.com', { timeout: 12000 }) },
+    { name: 'Веб-поиск (DDG)', icon: '🔍', fast: 4000, fn: () => tget('https://r.jina.ai/https://html.duckduckgo.com/html/?q=ai+browser', { timeout: 14000 }) },
+    { name: 'CodeTabs прокси', icon: '🔀', fast: 2500, fn: () => tget('https://api.codetabs.com/v1/proxy?quest=https://example.com', { timeout: 12000 }) },
+    { name: 'AllOrigins прокси', icon: '🔁', fast: 2500, fn: () => tget('https://api.allorigins.win/raw?url=' + enc('https://example.com'), { timeout: 12000 }) },
   ];
   const res = await Promise.all(list.map(async x => {
     const t0 = Date.now();
-    try { const v = await x.fn(); return { name: x.name, icon: x.icon, ok: !!v, ms: Date.now() - t0 }; }
-    catch (e) { return { name: x.name, icon: x.icon, ok: false, ms: Date.now() - t0 }; }
+    try { const v = await x.fn(); const ms = Date.now() - t0; return { name: x.name, icon: x.icon, ok: !!(v && String(v).length > 3), ms, slow: ms > (x.fast || 2000) }; }
+    catch (e) { return { name: x.name, icon: x.icon, ok: false, ms: Date.now() - t0, slow: false }; }
   }));
   state.net = res; save();
   const nb = $('#netbox'); if (nb) nb.innerHTML = netHTML(res);
