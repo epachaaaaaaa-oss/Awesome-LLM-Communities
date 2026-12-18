@@ -193,18 +193,34 @@ async function callModelStream(key, task, ctx, onDelta, timeout = 26000) {
   return txt;
 }
 
-/* прокси-цепочка: что живо на телефоне, то и используем */
+/* прокси-цепочка с автоматами: дохлый канал не трогаем 5 минут */
 const PROXIES = [
-  u => 'https://r.jina.ai/' + u,
-  u => 'https://api.codetabs.com/v1/proxy?quest=' + enc(u),
-  u => 'https://api.allorigins.win/raw?url=' + enc(u),
+  { id: 'jina', label: 'Jina', cap: 14000, make: u => 'https://r.jina.ai/' + u },
+  { id: 'codetabs', label: 'CodeTabs', cap: 6000, make: u => 'https://api.codetabs.com/v1/proxy?quest=' + enc(u) },
+  { id: 'allorigins', label: 'AllOrigins', cap: 6000, make: u => 'https://api.allorigins.win/raw?url=' + enc(u) },
 ];
+const trips = {};
+const alive = id => !trips[id] || !trips[id].until || Date.now() > trips[id].until;
+function mark(id, ok) {
+  if (ok) { delete trips[id]; return; }
+  const t = trips[id] || { n: 0 };
+  t.n = (t.n || 0) + 1;
+  if (t.n >= 2) t.until = Date.now() + 5 * 60 * 1000;
+  trips[id] = t;
+}
+let lastChannel = '';
+function tripped() {
+  const now = Date.now();
+  return PROXIES.filter(p => trips[p.id] && trips[p.id].until && now < trips[p.id].until).map(p => p.label);
+}
 async function viaProxy(url, timeout = 12000) {
-  for (const make of PROXIES) {
+  for (const p of PROXIES) {
+    if (!alive(p.id)) continue;
     try {
-      const t = await tget(make(url), { timeout });
-      if (t && t.length > 200) return t;
-    } catch (e) {}
+      const t = await tget(p.make(url), { timeout: Math.min(timeout, p.cap) });
+      if (t && t.length > 200) { mark(p.id, true); lastChannel = p.label; return t; }
+      mark(p.id, false);
+    } catch (e) { mark(p.id, false); }
   }
   return '';
 }
@@ -249,8 +265,8 @@ const TOOLS = {
       let txt = await viaProxy(u, 14000);
       if (/<[a-z!]/i.test(txt)) txt = stripHtml(txt).replace(/\s+/g, ' ');
       txt = String(txt || '').trim();
-      if (txt.length < 120) return { ok: false, text: 'Страница не читается: ' + host(u) };
-      return R(txt.slice(0, 4000), { sources: [{ title: host(u), url: u }], items: [{ title: host(u), snippet: txt.slice(0, 260), url: u }] });
+      if (txt.length < 120) return { ok: false, text: 'Страница не читается: ' + host(u) + (tripped().length ? ' (прокси: ' + tripped().join(', ') + ' — лежат)' : '') };
+      return R(txt.slice(0, 4000), { sources: [{ title: host(u), url: u }], items: [{ title: host(u), snippet: txt.slice(0, 260), url: u }], via: lastChannel });
     },
   },
 
@@ -265,7 +281,8 @@ const TOOLS = {
       ];
       for (const target of tries) {
         let t = '';
-        try { t = await tget('https://r.jina.ai/' + target, { timeout: 13000 }); } catch (e) { continue; }
+        if (!alive('jina')) break;
+        try { t = await viaProxy(target, 13000); } catch (e) { mark('jina', false); continue; }
         if (!t || t.length < 140) continue;
         const items = [];
         const re = /\[([^\]]{7,130})\]\((https?:\/\/[^)\s]+)\)/g;
@@ -551,7 +568,11 @@ async function gather(q, plan, onEvent) {
   const evidence = [];
   for (const step of plan) {
     if (abort) break;
-    if (netPenalty >= 5 && step.tool !== 'time' && step.tool !== 'calc' && step.tool !== 'js') break;
+    if (netPenalty >= 5 && !['time', 'calc', 'js', 'remember', 'file', 'image'].includes(step.tool)) break;
+    if (['web', 'read', 'news'].includes(step.tool) && tripped().length >= 2) {
+      onEvent({ icon: TOOLS[step.tool].icon, name: step.tool, arg: String(step.arg || '').slice(0, 70), status: 'fail', ms: 0, note: 'канал чтения лежат — пропускаю' });
+      continue;
+    }
     const tool = TOOLS[step.tool];
     if (!tool) continue;
     const t0 = Date.now();
@@ -730,7 +751,7 @@ function repaint(id, force) {
   const el = document.getElementById('m-' + id);
   const m = byId(id);
   if (!m) { render(); return; }
-  if (!el) return;
+  if (!el) return;                      // сообщения нет на экране — обновим при входе в чат
   el.className = 'msg ai' + (m.live ? ' live' : '');
   if (!force) {
     if (paintQueued === id) return;
@@ -1056,6 +1077,7 @@ function vEco() {
   ${APPS.map(a => `<div class="agent-card" onclick="ask('${esc(a.q).replace(/'/g, '')}')"><div class="ic">${a.icon}</div><div><b>${esc(a.name)}</b><p>${esc(a.q)}</p></div></div>`).join('')}
 
   <div class="h2">🩺 Диагностика сети <small onclick="checkNet()">проверить</small></div>
+  ${tripped().length ? `<div class="card" style="margin-bottom:10px;font-size:12px;color:#ffcf7a">⏱ Агент сам выключил: ${tripped().join(', ')} — следующие 5 минут он их не дёргает, чтобы не тормозить ответ.</div>` : ''}
   <div class="card" id="netbox">${(state.net || []).length ? netHTML(state.net) : '<div class="muted">Нажми «проверить» — агент прощупает каждый источник и покажет задержку.</div>'}</div>
 
   <div class="h2">🧠 Как это устроено</div>
