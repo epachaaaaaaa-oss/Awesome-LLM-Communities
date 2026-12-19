@@ -266,9 +266,12 @@ select.field{appearance:none}
 .caret{display:inline-block;width:7px;height:15px;background:linear-gradient(#7c5cff,#00e5ff);margin-left:3px;border-radius:2px;animation:blink 1s infinite;vertical-align:-2px}
 .ref{color:#8ab4ff;font-weight:800;font-size:9.5px;padding:0 1px}
 
-.cites{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.cite{display:inline-flex;align-items:center;gap:5px;background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:999px;padding:5px 10px 5px 6px;font-size:10.5px;font-weight:800;color:#cfe0ff;text-decoration:none}
-.cite small{font-weight:600;color:var(--muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* на телефоне Chrome склеивает вплотную стоящие ссылки в одну — раздвигаем и укрупняем */
+/* на телефоне Chrome склеивает вплотную стоящие ссылки в одну группу — раздвигаем, укрупняем тач-таргет */
+.cites{display:flex;flex-wrap:wrap;gap:11px;margin-top:14px}
+.cite{display:inline-flex;align-items:center;gap:6px;background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-height:38px;font-size:11.5px;font-weight:800;color:#cfe0ff;text-decoration:none}
+.cite small{font-weight:600;color:var(--muted);max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cite i{font-style:normal;display:inline-grid;place-items:center;min-width:19px;height:19px;border-radius:6px;background:linear-gradient(135deg,rgba(124,92,255,.55),rgba(0,229,255,.4));font-size:10.5px;color:#fff}
 .cite:active{transform:scale(.96)}
 
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
@@ -327,6 +330,9 @@ select.field{appearance:none}
 .send.busy{background:linear-gradient(135deg,#ff4d5e,#ff8a3d)!important;animation:pulseSend 1.1s infinite}
 @keyframes pulseSend{50%{opacity:.65}}
 
+.dig{margin:8px 0 0;font-size:13px;line-height:1.5}
+.rawmore{margin-top:9px}
+.rawmore summary{font-size:11.5px;color:var(--muted);cursor:pointer;padding:5px 0}
 .rawblk{background:rgba(0,0,0,.4);border:1px solid rgba(0,229,255,.22);border-radius:12px;padding:9px 11px;margin-top:8px}
 .rawblk b{display:block;font-size:10.5px;color:#7fe9ff;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}
 .rawblk pre{margin:0;white-space:pre-wrap;word-break:break-word;font-size:11.5px;color:#dff7e8;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.5}
