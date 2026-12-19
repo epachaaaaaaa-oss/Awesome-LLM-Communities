@@ -341,3 +341,6 @@ select.field{appearance:none}
 .pingrow.slow em{color:#ffcf7a}
 
 .why{margin-top:9px;background:rgba(255,255,255,.04);border:1px dashed rgba(255,180,60,.4);border-radius:11px;padding:8px 10px;font-size:11px;color:#ffcf7a;line-height:1.5}
+
+.netcap{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;margin:12px 0 2px;font-weight:700}
+.netnote{font-size:11px;color:var(--muted);margin:2px 0 8px;line-height:1.45}

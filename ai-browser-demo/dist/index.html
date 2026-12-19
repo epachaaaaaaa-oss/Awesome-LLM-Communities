@@ -357,6 +357,9 @@ select.field{appearance:none}
 
 .why{margin-top:9px;background:rgba(255,255,255,.04);border:1px dashed rgba(255,180,60,.4);border-radius:11px;padding:8px 10px;font-size:11px;color:#ffcf7a;line-height:1.5}
 
+.netcap{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;margin:12px 0 2px;font-weight:700}
+.netnote{font-size:11px;color:var(--muted);margin:2px 0 8px;line-height:1.45}
+
 </style>
 </head>
 <body>
@@ -636,8 +639,9 @@ async function callModelStream(key, task, ctx, onDelta, timeout = 26000) {
 /* прокси-цепочка с автоматами: дохлый канал не трогаем 5 минут */
 const PROXIES = [
   { id: 'jina', label: 'Jina', cap: 14000, make: u => 'https://r.jina.ai/' + u },
-  { id: 'codetabs', label: 'CodeTabs', cap: 6000, make: u => 'https://api.codetabs.com/v1/proxy?quest=' + enc(u) },
-  { id: 'allorigins', label: 'AllOrigins', cap: 6000, make: u => 'https://api.allorigins.win/raw?url=' + enc(u) },
+  { id: 'corsproxy', label: 'corsproxy.io', cap: 6000, make: u => 'https://corsproxy.io/?url=' + enc(u) },
+  { id: 'codetabs', label: 'CodeTabs', cap: 5000, make: u => 'https://api.codetabs.com/v1/proxy?quest=' + enc(u) },
+  { id: 'allorigins', label: 'AllOrigins', cap: 5000, make: u => 'https://api.allorigins.win/raw?url=' + enc(u) },
 ];
 const trips = {};
 const alive = id => !trips[id] || !trips[id].until || Date.now() > trips[id].until;
@@ -1574,15 +1578,31 @@ function vEco() {
     <div><b>5. Источники.</b> Ответ содержит [1] [2] со ссылками, а не «по моему мнению».</div>
   </div>`;
 }
+function row(r) {
+  return `<div class="pingrow ${r.ok ? (r.slow ? 'slow' : 'ok') : 'bad'}"><span>${r.icon}</span><b>${esc(r.name)}</b><div class="bar"><i style="width:${r.ok ? Math.max(10, Math.min(100, 130 - r.ms / 40)) : 100}%"></i></div><em>${r.ok ? r.ms + ' мс' : 'нет'}</em></div>`;
+}
 function netHTML(rows) {
-  const good = rows.filter(r => r.ok).length;
-  return `<div class="netsum ${good >= 7 ? 'ok' : good >= 4 ? 'mid' : 'bad'}">${good} из ${rows.length} каналов отвечают${good < rows.length ? ' · мёртвые агент просто пропускает' : ''}</div>` +
-    rows.map(r => `<div class="pingrow ${r.ok ? (r.slow ? 'slow' : 'ok') : 'bad'}"><span>${r.icon}</span><b>${esc(r.name)}</b><div class="bar"><i style="width:${r.ok ? Math.max(10, Math.min(100, 130 - r.ms / 40)) : 100}%"></i></div><em>${r.ok ? r.ms + ' мс' : 'нет'}</em></div>`).join('');
+  const main = rows.filter(r => !r.backup), back = rows.filter(r => r.backup);
+  const good = main.filter(r => r.ok).length;
+  const backGood = back.filter(r => r.ok).length;
+  const cls = good === main.length ? 'ok' : good >= main.length - 2 ? 'mid' : 'bad';
+  const head = good === main.length
+    ? `✅ Все ${good} рабочих каналов живы`
+    : `${good} из ${main.length} рабочих каналов отвечают`;
+  const miss = main.filter(r => !r.ok).map(r => r.name).join(', ');
+  const slow = main.filter(r => r.slow).map(r => r.name).join(', ');
+  return `<div class="netsum ${cls}">${head}</div>` +
+    (miss ? `<div class="netnote">не отвечают: ${esc(miss)} — агент их пропустит</div>` : '') +
+    (slow ? `<div class="netnote">тормозят: ${esc(slow)}</div>` : '') +
+    main.map(row).join('') +
+    `<div class="netcap">запасные каналы чтения — нужны, только если Jina ляжет</div>` +
+    back.map(row).join('') +
+    `<div class="netnote">${backGood ? backGood + ' из ' + back.length + ' жив' : 'оба лежат — на качество ответов не влияет'}</div>`;
 }
 async function checkNet() {
   if (view !== 'eco') { view = 'eco'; render(); }
   const box = $('#netbox'); if (!box) return;
-  box.innerHTML = '<div class="muted">Прощупываю 10 каналов…</div>';
+  box.innerHTML = '<div class="muted">Прощупываю 8 рабочих + 3 запасных канала…</div>';
   const list = [
     { name: 'Wikipedia', icon: '📚', fast: 1200, fn: () => jget('https://ru.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*', { timeout: 9000 }) },
     { name: 'Pollinations AI', icon: '🧠', fast: 1500, fn: () => jget('https://text.pollinations.ai/models', { timeout: 9000 }) },
@@ -1591,14 +1611,15 @@ async function checkNet() {
     { name: 'GitHub API', icon: '🐙', fast: 1500, fn: () => jget('https://api.github.com/rate_limit', { timeout: 9000 }) },
     { name: 'Hacker News', icon: '🗣', fast: 2000, fn: () => jget('https://hn.algolia.com/api/v1/search?query=ai&hitsPerPage=1', { timeout: 9000 }) },
     { name: 'Jina Reader', icon: '📄', fast: 2500, fn: () => tget('https://r.jina.ai/https://example.com', { timeout: 12000 }) },
-    { name: 'Веб-поиск (DDG)', icon: '🔍', fast: 4000, fn: () => tget('https://r.jina.ai/https://html.duckduckgo.com/html/?q=ai+browser', { timeout: 14000 }) },
-    { name: 'CodeTabs прокси', icon: '🔀', fast: 2500, fn: () => tget('https://api.codetabs.com/v1/proxy?quest=https://example.com', { timeout: 12000 }) },
-    { name: 'AllOrigins прокси', icon: '🔁', fast: 2500, fn: () => tget('https://api.allorigins.win/raw?url=' + enc('https://example.com'), { timeout: 12000 }) },
+    { name: 'Веб-поиск (DDG)', icon: '🔍', fast: 4500, fn: () => tget('https://r.jina.ai/https://html.duckduckgo.com/html/?q=ai+browser', { timeout: 14000 }) },
+    { name: 'corsproxy.io', icon: '🔀', backup: true, fast: 2500, fn: () => tget('https://corsproxy.io/?url=' + enc('https://example.com'), { timeout: 9000 }) },
+    { name: 'CodeTabs прокси', icon: '🔀', backup: true, fast: 2500, fn: () => tget('https://api.codetabs.com/v1/proxy?quest=https://example.com', { timeout: 9000 }) },
+    { name: 'AllOrigins прокси', icon: '🔁', backup: true, fast: 2500, fn: () => tget('https://api.allorigins.win/raw?url=' + enc('https://example.com'), { timeout: 9000 }) },
   ];
   const res = await Promise.all(list.map(async x => {
     const t0 = Date.now();
-    try { const v = await x.fn(); const ms = Date.now() - t0; return { name: x.name, icon: x.icon, ok: !!(v && String(v).length > 3), ms, slow: ms > (x.fast || 2000) }; }
-    catch (e) { return { name: x.name, icon: x.icon, ok: false, ms: Date.now() - t0, slow: false }; }
+    try { const v = await x.fn(); const ms = Date.now() - t0; return { name: x.name, icon: x.icon, backup: !!x.backup, ok: !!(v && String(v).length > 3), ms, slow: ms > (x.fast || 2000) }; }
+    catch (e) { return { name: x.name, icon: x.icon, backup: !!x.backup, ok: false, ms: Date.now() - t0, slow: false }; }
   }));
   state.net = res; save();
   const nb = $('#netbox'); if (nb) nb.innerHTML = netHTML(res);
