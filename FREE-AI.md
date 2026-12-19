@@ -200,6 +200,8 @@
 
 ## 🤖 Автоновые находки
 
+- **strelov1/freehire — Free, open-source search engine for tech jobs from company career boards. Crawlers, API, MCP server, web app and browse…** — [открыть](https://github.com/strelov1/freehire) · [источник](https://github.com/strelov1/freehire), 4049 очков · 2026-12-19
+
 - **Inkling: Our Open-Weights Model** — [открыть](https://thinkingmachines.ai/news/introducing-inkling/) · [источник](https://news.ycombinator.com/item?id=48924912), 1227 очков · 2026-12-14
 
 - **ShaikhWarsi/free-ai-tools — Curated list of free and low cost AI tools, LLM APIs, IDEs, agents, and infrastructure for building real AI apps** — [открыть](https://github.com/ShaikhWarsi/free-ai-tools) · [источник](https://github.com/ShaikhWarsi/free-ai-tools), 1146 очков · 2026-12-14
