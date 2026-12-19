@@ -27,13 +27,14 @@ const DEFAULTS = {
   runs: [],
   anon: [], lanes: [], sideNope: false,
   stats: { asks: 0, tools: 0, models: 0, evidence: 0 },
-  lastBrain: '',
+  lastBrain: '', turboModels: [], keyInfo: null, usage: {},
   settings: {
     deep: true,          // звать консилиум на сложных вопросах
     voice: true,         // озвучивать ответы
     citations: true,     // показывать источники
     key: '',             // ОПЦИОНАЛЬНО: OpenRouter → топ-модели
     brain: 'auto',       // auto | free | turbo
+
   },
 };
 function load() {
@@ -109,9 +110,17 @@ const POOL = {
 };
 const FAILBACK = ['openai', 'gpt-oss-20b', 'mistral', 'deepseek', 'qwen'];
 
+const dayKey = () => new Date().toISOString().slice(0, 10);
+function bumpUsage(lane) {
+  const d = dayKey();
+  if (!state.usage[d]) state.usage[d] = { total: 0, by: {} };
+  state.usage[d].total++; state.usage[d].by[lane] = (state.usage[d].by[lane] || 0) + 1;
+  Object.keys(state.usage).forEach(k => { if (k < d) delete state.usage[k]; });   // помним только сегодня
+}
+const todayUsage = () => (state.usage[dayKey()] || { total: 0, by: {} });
 function activeKeys(spec) {
-  const useTurbo = state.settings.brain === 'turbo' && state.settings.key;
-  return useTurbo ? spec.turbo : spec.free;
+  const useTurbo = !!state.settings.key && state.settings.brain !== 'free';
+  return useTurbo ? turboList(spec) : spec.free;
 }
 function buildMessages(spec, ctx) {
   const msgs = [{ role: 'system', content: spec.sys }];
@@ -250,7 +259,9 @@ async function laneAsk(l, model, msgs, opt, nonce) {
 /* --- гонка ходов: кто первый ответит по делу, того и берём --- */
 let reopened = false;
 async function modelText(task, ctx, opt = {}) {
-  if (state.settings.key && opt.allowKey !== false) return keyChat(task, ctx, opt);
+  // ключused только если он не горит в недавнем отказе — битый ключ не должен тормозить ответ
+  const keyFresh = state.settings.key && !(state.keyFail && Date.now() - state.keyFail.at < 600000);
+  if (keyFresh && opt.allowKey !== false) return keyChat(task, ctx, opt);
   const spec = opt.spec || POOL.reason;
   const msgs = [{ role: 'system', content: spec.sys }];
   if (ctx) msgs.push({ role: 'system', content: String(ctx).slice(0, 5200) });
@@ -299,7 +310,7 @@ async function modelText(task, ctx, opt = {}) {
   ]);
   if (results.length) {
     const best = results.sort((a, b) => Math.min(b.text.length, 900) - Math.min(a.text.length, 900))[0];
-    netPenalty = 0; state.stats.models++; state.lastBrain = best.lane + ' · ' + best.model; save();
+    netPenalty = 0; state.stats.models++; state.lastBrain = best.lane + ' · ' + best.model; bumpUsage(best.lane); save();
     return best;
   }
   if (!lastModelError || /ходы молчат/.test(lastModelError)) lastModelError = null;
@@ -312,24 +323,78 @@ async function modelText(task, ctx, opt = {}) {
 }
 let lastBrain = '';
 
-/* --- опциональный ключ: OpenRouter, топ-модели --- */
+/* --- ключ: OpenRouter, топ-модели. Список моделей берётся живьём из каталога ключа --- */
+function turboList(spec) {
+  const pref = state.turboModels || [];
+  const base = [...(spec.turbo || []), ...(spec.free || []), ...(FAILBACK || [])].filter(Boolean);
+  return [...new Set([...pref, ...base])].slice(0, 6);
+}
 async function keyChat(task, ctx, opt = {}) {
   const spec = opt.spec || POOL.reason;
-  const list = spec.turbo || spec.free;
   const msgs = buildMessages({ ...spec, task }, ctx);
+  const list = turboList(spec);
   for (const model of list) {
     const r = await req(OR, {
       method: 'POST', timeout: opt.timeout || 22000,
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.settings.key, 'HTTP-Referer': location.origin, 'X-Title': 'ПУЛЬС' },
       body: JSON.stringify({ model, messages: msgs, max_tokens: opt.max || 900 }),
     }).catch(() => null);
-    if (!r) { lastModelError = 'OpenRouter: таймаут'; continue; }
-    if (!r.ok) { lastModelError = 'OpenRouter: HTTP ' + r.status; continue; }
+    if (!r) { keyNote = 'OpenRouter: таймаут'; continue; }
+    if (!r.ok) {
+      keyNote = 'OpenRouter: HTTP ' + r.status + (r.status === 401 ? ' (ключ не принят)' : r.status === 402 ? ' (нет кредитов)' : '');
+      if (r.status === 401 || r.status === 403) { state.keyFail = { at: Date.now(), why: keyNote }; save(); break; }  // ключ мёртв: 10 минут его не трогаем
+      if (r.status === 402 || r.status === 429) continue;                                                            // кредиты/скорость — пробуем следующую модель
+      continue;
+    }
     const j = await r.json().catch(() => null);
     const txt = j?.choices?.[0]?.message?.content;
-    if (txt && txt.trim().length > (opt.min || 12)) { state.stats.models++; lastBrain = 'OpenRouter · ' + model; return { text: txt.trim(), lane: 'OpenRouter', model }; }
+    if (txt && txt.trim().length > (opt.min || 12)) {
+      state.stats.models++; state.lastBrain = 'OpenRouter · ' + model; bumpUsage('OpenRouter'); keyNote = ''; save();
+      return { text: txt.trim(), lane: 'OpenRouter', model };
+    }
   }
-  return null;
+  if (opt.strict) return null;
+  return modelText(task, ctx, { ...opt, allowKey: false });   // ключ подвёл — молчание не вариант, идём в бесплатные ходы
+}
+let keyNote = '';
+
+/* --- проверка ключа: каталог + живой тестовый ответ. Кнопка «проверить» на экране «Я» --- */
+async function checkKey() {
+  const k = (state.settings.key || '').trim();
+  const box = $('#keybox');
+  if (!k) { if (box) box.innerHTML = '<div class="muted">Вставь ключ — проверю за секунду.</div>'; return; }
+  if (box) box.innerHTML = '<div class="muted">Проверяю ключ…</div>';
+  const t0 = Date.now();
+  let cat = null, err = '';
+  try {
+    const r = await req('https://openrouter.ai/api/v1/models', { timeout: 12000, headers: { Authorization: 'Bearer ' + k } });
+    if (r.ok) { const j = await r.json().catch(() => null); cat = ((j && j.data) || []).map(m => m.id).filter(x => x && x.includes(':free')); }
+    else err = 'HTTP ' + r.status + (r.status === 401 ? ' — ключ не принят' : r.status === 403 ? ' — доступ запрещён' : '');
+  } catch (e) { err = e.name === 'AbortError' ? 'таймаут (сеть не тянет)' : e.message || 'сеть не отвечает'; }
+  if (!cat) {
+    state.keyInfo = null; state.keyFail = { at: Date.now(), why: err || 'каталог не пришёл' }; save();
+    render();
+    if (box) box.innerHTML = '<div class="keybad">✗ ' + esc(err || 'каталог не пришёл') + '</div><div class="muted">Агент всё равно отвечает: бесплатные ходы работают без ключа. 10 минут ключ трогаться не будет.</div>';
+    return;
+  }
+  const live = await callModel('reason', 'Ответь ровно одно слово: живой', '', { timeout: 15000, min: 2, allowKey: true, strict: true });
+  if (live) delete state.keyFail;
+  state.keyInfo = { free: cat.length, ms: Date.now() - t0, ok: !!live, when: Date.now() }; save(); render();
+  if (box) box.innerHTML = (live ? '<div class="keyok">✓ Ключ живой · топ-модель ответила за ' + ((Date.now() - t0) / 1000).toFixed(1) + ' с</div>'
+      : '<div class="keybad">✗ Каталог пришёл (' + cat.length + ' free-моделей), но ответ не пришёл</div>') +
+    '<div class="muted">В каталоге ключа: <b>' + cat.length + '</b> бесплатных моделей. Примеры: ' + esc(cat.slice(0, 3).join(', ')) + '</div>' +
+    '<div class="muted">Режим переключается сам: есть ключ — топ-модель, ключ подвёл — бесплатный ход. Ответ не пропадёт.</div>';
+}
+/* --- взять топ-бесплатную модель из каталога ключа: quality-апгрейд без денег --- */
+async function loadTurbo() {
+  const k = (state.settings.key || '').trim(); if (!k) return toast('Сначала ключ');
+  try {
+    const r = await req('https://openrouter.ai/api/v1/models', { timeout: 12000, headers: { Authorization: 'Bearer ' + k } });
+    const j = r.ok ? await r.json() : null;
+    const free = ((j && j.data) || []).map(m => m.id).filter(x => x && x.endsWith(':free'));
+    state.turboModels = free.slice(0, 3); save();
+    toast('Подключено free-топ: ' + state.turboModels.length + ' моделей'); render();
+  } catch (e) { toast('Каталог не пришёл: ' + (e.message || 'сеть')); }
 }
 
 async function callModel(key, task, ctx = '', opt = {}) {
@@ -1527,6 +1592,7 @@ async function checkNet() {
    ============================================================ */
 function vMe() {
   const st = state.settings;
+
   return `
   <div class="hero" style="padding:16px"><div class="orb"></div>
     <h1 style="font-size:20px">☺ <em>Я и настройки</em></h1>
@@ -1540,17 +1606,32 @@ function vMe() {
     <div class="switchrow"><div><b>🔊 Озвучивать ответы</b><span>кнопка «озвучить» в каждом ответе</span></div><button class="sw ${st.voice ? 'on' : ''}" onclick="setSetting('voice', ${!st.voice})">${st.voice ? 'вкл' : 'выкл'}</button></div>
   </div>
 
-  <div class="h2">Turbo-мозг <small>по желанию</small></div>
+  <div class="h2">Мозг <small>ключ не обязателен</small></div>
   <div class="card">
-    <p style="margin:0 0 9px;font-size:12.5px;color:var(--muted)">Без ключа работают бесплатные модели — агент полноценный. С бесплатным ключом <b>OpenRouter</b> к плану подключатся топ-модели (Claude Sonnet, DeepSeek-R1, GPT-4o) — ответы заметно сильнее в сложных задачах. Ключ хранится только в этом браузере.</p>
-    <input class="field" id="keyInput" style="margin-top:0" type="password" inputmode="text" placeholder="sk-or-v1-… (необязательно)" value="${esc(st.key)}">
-    <div class="row" style="margin-top:9px">
-      <button class="chip" onclick="setBrain('free')">🪶 бесплатно</button>
-      <button class="chip ${st.brain === 'turbo' ? 'on' : ''}" onclick="setBrain('turbo')">⚡ turbo</button>
-      <button class="chip" onclick="saveKey()">💾 сохранить</button>
-      <a class="chip" href="https://openrouter.ai/keys" target="_blank" rel="noopener">🔑 взять ключ</a>
+    <div class="brainstat ${st.key && state.keyInfo && state.keyInfo.ok ? 'ok' : ''}">
+      <div><b>${st.key && state.keyInfo && state.keyInfo.ok ? '⚡ топ-модели + бесплатная страховка'
+        : (st.key && state.keyFail) ? '🪶 ключ отказал — работают бесплатные ходы'
+        : '🪶 ' + LANES.length + ' бесплатных ходов'}</b>
+      <span>${st.key && state.keyInfo && state.keyInfo.ok ? 'если ключ подведёт — агент сам уйдёт в бесплатные ходы, ответ не пропадёт' : 'агент перебирает их гонкой, ключ не нужен вообще'}</span></div>
+      <div class="cnt"><b>${todayUsage().total}</b><span>ответов моделей сегодня</span></div>
     </div>
-    <div class="muted" style="margin-top:8px">Сейчас: ${st.key ? 'ключ задан · режим ' + st.brain : 'без ключа · бесплатные модели'}</div>
+    <input class="field" id="keyInput" style="margin-top:11px" type="password" inputmode="text" placeholder="sk-or-v1-… — вставь ключ, если хочешь максимум" value="${esc(st.key)}">
+    <div class="row" style="margin-top:9px">
+      <button class="chip" onclick="saveKey()">💾 сохранить и проверить</button>
+      <button class="chip" onclick="checkKey()">🔍 проверить ключ</button>
+      <button class="chip" onclick="loadTurbo()">✨ взять free-топ</button>
+      <button class="chip ${st.brain === 'free' ? 'on' : ''}" onclick="setBrain('free')">🪶 только бесплатные</button>
+    </div>
+    <div id="keybox" class="keybox">${esc(keyNote || '')}${state.keyInfo ? (state.keyInfo.ok ? '<div class="keyok">✓ проверен · free-моделей в каталоге: ' + state.keyInfo.free + ' · последний ответ ' + ((state.keyInfo.ms || 0) / 1000).toFixed(1) + ' с</div>' : '<div class="keybad">✗ последняя проверка: ключ не ответил</div>') : (st.key ? '<div class="muted">Ключ вставлен, но ещё не проверен — нажми «проверить».</div>' : '')}</div>
+    <details class="howto"><summary>🔑 Как взять ключ за минуту (бесплатно, без карты)</summary>
+      <ol>
+        <li>Открой <a href="https://openrouter.ai/register" target="_blank" rel="noopener">openrouter.ai/register</a> и войди через GitHub или Google — один тап.</li>
+        <li>На <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a> нажми <b>Create Key</b>, скопируй значение <span class="mono">sk-or-v1-…</span>.</li>
+        <li>Вставь сюда и жми «сохранить и проверить» — агент сам находит топ-модели и бесплатные free-версии, платить не нужно.</li>
+      </ol>
+      <div class="muted">Без ключа всё работает: просто ответы пишут бесплатные открытые модели. Ключ делает ответы сильнее, но ничего не разблокирует — без него агент работает целиком.</div>
+    </details>
+    <div class="muted" style="margin-top:8px">Сейчас: ${st.key ? (state.keyFail ? 'ключ есть, но отказывает · ' + LANES.length + ' бесплатных ходов подстрахуют' : 'ключ задан · топ-модели + ' + LANES.length + ' бесплатных ходов') : 'без ключа · ' + LANES.length + ' бесплатных ходов'}${state.lastBrain ? ' · последний мозг: ' + esc(state.lastBrain) : ''}</div>
   </div>
 
   <div class="h2">🧷 Память <small>${state.memory.length}</small></div>
@@ -1575,13 +1656,17 @@ function vMe() {
   <p class="muted" style="text-align:center;padding:14px 0">ПУЛЬС v5 · ${online ? 'сеть есть' : 'офлайн'}</p>`;
 }
 function setSetting(k, v) { state.settings[k] = v; save(); haptic(); render(); toast('Готово'); }
-function setBrain(v) { state.settings.brain = v; save(); render(); toast(v === 'turbo' ? '⚡ turbo-режим' : '🪶 бесплатный режим'); }
+function setBrain(v) {
+  state.settings.brain = v; save(); render();
+  toast(v === 'free' ? '🪶 только бесплатные ходы' : state.settings.key ? '⚡ топ-модели + страховка бесплатными ходами' : '⚡ turbo включён, но ключа нет — работают бесплатные ходы');
+}
 function saveKey() {
   const el = $('#keyInput'); if (!el) return;
-  state.settings.key = el.value.trim(); save();
-  toast(state.settings.key ? '🔑 Ключ сохранён, включаю turbo' : 'Ключ убран');
-  if (state.settings.key) state.settings.brain = 'turbo';
+  state.settings.key = el.value.trim(); state.keyInfo = null; delete state.keyFail; save();
+  toast(state.settings.key ? '🔑 Сохраняю и проверяю ключ…' : 'Ключ убран · работают бесплатные ходы');
+  if (state.settings.key) state.settings.brain = 'auto';
   render();
+  if (state.settings.key) checkKey();
 }
 function addMem() {
   const el = $('#memInput'); const v = (el?.value || '').trim(); if (!v) return;
@@ -1724,7 +1809,7 @@ window.PULS = {
   ask, go, stop: () => { abort = true; },
   plan: q => makePlan(q),
   modelText, laneQueue, laneAsk, LANES, laneNotes, laneBad, laneGap, entities, cleanQuery, entsArg, entWords,
-  laneCounts, reset: laneReset,
+  laneCounts, reset: laneReset, checkKey, loadTurbo, todayUsage,
   ask2: async q => { const m = { id: uid(), role: 'ai', live: true, q, stage: '', traceRows: [] }; state.thread.push(m); await runQuestion(q, m); return m; },
   net: () => checkNet(),
 };

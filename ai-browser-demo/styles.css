@@ -350,3 +350,20 @@ select.field{appearance:none}
 
 .netcap{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;margin:12px 0 2px;font-weight:700}
 .netnote{font-size:11px;color:var(--muted);margin:2px 0 8px;line-height:1.45}
+
+/* экран «Я»: статус мозга и проверка ключа */
+.brainstat{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.brainstat b{display:block;font-size:13px}
+.brainstat span{display:block;font-size:11px;color:var(--muted);margin-top:3px;max-width:210px;line-height:1.35}
+.brainstat .cnt{text-align:right;flex:0 0 auto}
+.brainstat .cnt b{font-size:20px;background:linear-gradient(135deg,#a78bfa,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
+.brainstat.ok{border-color:rgba(93,219,160,.35)}
+.keybox{margin-top:8px;font-size:11.5px;line-height:1.45}
+.keyok{color:#5ddba0;font-weight:700;margin:4px 0}
+.keybad{color:#ff9d6b;font-weight:700;margin:4px 0}
+.howto{margin-top:10px}
+.howto summary{font-size:12px;font-weight:700;color:#cfe0ff;cursor:pointer}
+.howto ol{margin:8px 0 0;padding-left:18px;font-size:11.5px;color:#dfe7f5;line-height:1.5}
+.howto li{margin:4px 0}
+.howto a{color:#8ab4ff}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
