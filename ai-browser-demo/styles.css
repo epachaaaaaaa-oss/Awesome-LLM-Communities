@@ -253,7 +253,7 @@ select.field{appearance:none}
 .tool i{font-style:normal;font-size:14px;flex:0 0 auto}
 .tool .tinfo{flex:1;min-width:0}
 .tool .tinfo b{display:block;font-size:11.5px;letter-spacing:.2px}
-.tool .tinfo span{display:block;color:var(--muted);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tool .tinfo span{display:block;color:var(--muted);font-size:10.5px;line-height:1.4;overflow-wrap:anywhere}
 .tool em{font-style:normal;font-size:10.5px;color:var(--dim);font-variant-numeric:tabular-nums}
 .tool.run{border-color:rgba(124,92,255,.45);background:rgba(124,92,255,.12)}
 .tool.run em{animation:blink 1s infinite}
@@ -339,3 +339,5 @@ select.field{appearance:none}
 .netsum.bad{background:rgba(239,68,68,.14);color:#ff8f8f;border:1px solid rgba(239,68,68,.3)}
 .pingrow.slow .bar i{background:linear-gradient(90deg,#f59e0b,#fde047)}
 .pingrow.slow em{color:#ffcf7a}
+
+.why{margin-top:9px;background:rgba(255,255,255,.04);border:1px dashed rgba(255,180,60,.4);border-radius:11px;padding:8px 10px;font-size:11px;color:#ffcf7a;line-height:1.5}

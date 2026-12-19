@@ -25,6 +25,7 @@ const DEFAULTS = {
   ],
   thread: [],
   runs: [],
+  catalog: [],
   stats: { asks: 0, tools: 0, models: 0, evidence: 0 },
   settings: {
     deep: true,          // звать консилиум на сложных вопросах
@@ -116,18 +117,48 @@ function buildMessages(spec, ctx) {
   return msgs;
 }
 
+/* --- каталог живых моделей:Pollinations отдаёт список без ключа --- */
+async function loadCatalog() {
+  try {
+    const j = await jget('https://text.pollinations.ai/models', { timeout: 8000 });
+    const names = (Array.isArray(j) ? j : []).map(m => (typeof m === 'string' ? m : m && (m.name || m.id))).filter(Boolean);
+    if (names.length) { state.catalog = names; save(); return names; }
+  } catch (e) { lastModelError = 'каталог моделей не пришёл'; }
+  return null;
+}
+const badModel = {};           // имя -> время, до которого не пробуем
+const deadFor = n => badModel[n] && Date.now() < badModel[n];
+function markModelDead(n, why) { badModel[n] = Date.now() + 10 * 60 * 1000; lastModelError = why; }
+let lastModelError = '';
+
+/* какие модели реально просить: предпочтения роли ∩ живой каталог */
+function modelList(spec) {
+  const pref = activeKeys(spec);
+  const cat = state.catalog || [];
+  const free = FAILBACK.filter(m => !deadFor(m));
+  const pool = cat.length ? cat.filter(m => !deadFor(m)) : free;
+  const score = m => {
+    const base = pref.indexOf(m) >= 0 ? pref.indexOf(m) : (free.indexOf(m) >= 0 ? 10 + free.indexOf(m) : 40);
+    const rank = cat.length ? cat.indexOf(m) : 0;
+    return base * 100 + rank;
+  };
+  return [...new Set([...pref.filter(m => !deadFor(m)), ...pool, ...free])]
+    .filter(m => !deadFor(m))
+    .sort((a, b) => score(a) - score(b))
+    .slice(0, 6);
+}
+
 /* --- один вызов одной модели, с цепочкой запасных --- */
 async function callModel(key, task, ctx = '', opt = {}) {
   const spec = { ...POOL[key], task };
-  const models = activeKeys(spec);
   const msgs = buildMessages(spec, ctx);
   const timeout = opt.timeout || 22000;
-  const list = opt.provider === 'or' ? models : [...models, ...FAILBACK.filter(m => !models.includes(m))];
+  const list = modelList(spec);
+  if (!list.length) { lastModelError = 'все модели помечены мёртвыми'; return null; }
+  if (netPenalty >= 4) { online = false; return null; }
 
-  if (netPenalty >= 8) { online = false; return null; }
   for (const model of list) {
-    if (abort || netPenalty >= 3) return null;
-    // 1) OpenAI-совместимый POST
+    if (abort || netPenalty >= 4) return null;
     try {
       const headers = { 'Content-Type': 'application/json' };
       let url = POLL, body = { model, messages: msgs, referrer: 'puls-ai' };
@@ -136,21 +167,27 @@ async function callModel(key, task, ctx = '', opt = {}) {
       if (r.ok) {
         const j = await r.json().catch(() => null);
         const txt = j?.choices?.[0]?.message?.content;
-        if (txt && txt.trim().length > 12) { netPenalty = 0; state.stats.models++; return txt.trim(); }
-        netPenalty++;
-      } else netPenalty++;
-    } catch (e) { netPenalty += 2; }
-    if (state.settings.key) continue; // с ключом второй транспорт не нужен
-    // 2) простой GET (работает даже когда POST режет прокси)
+        if (txt && txt.trim().length > (opt.min || 12)) { netPenalty = 0; state.stats.models++; return txt.trim(); }
+        lastModelError = 'модель ' + model + ' вернула пусто';
+      } else if (r.status === 402 || r.status === 401) {
+        markModelDead(model, 'модель ' + model + ' требует ключ (HTTP ' + r.status + ')');
+      } else if (r.status === 429) {
+        markModelDead(model, 'лимит запросов на ' + model + ' (HTTP 429)');
+      } else {
+        lastModelError = 'модель ' + model + ': HTTP ' + r.status;
+        if (r.status >= 500) netPenalty++;
+      }
+    } catch (e) { netPenalty++; lastModelError = 'сеть не тянет модели (' + (e.name === 'AbortError' ? 'таймаут' : e.message) + ')'; }
+    if (state.settings.key) continue;
     try {
       let p = msgs.filter(m => m.role === 'user').map(m => m.content).join('\n\n');
-      if (p.length > 1500) p = p.slice(0, 1500); // GET-транспорт: URL не бесконечный
+      if (p.length > 1500) p = p.slice(0, 1500);
       const r = await req(`https://text.pollinations.ai/${enc(p)}?model=${enc(model)}`, { timeout });
       if (r.ok) {
         const txt = (await r.text()).trim();
-        if (txt.length > 12 && !/^<(!doctype|html)/i.test(txt)) { state.stats.models++; return txt; }
-      }
-    } catch (e) {}
+        if (txt.length > (opt.min || 12) && !/^<(!doctype|html)/i.test(txt)) { netPenalty = 0; state.stats.models++; return txt; }
+      } else if (r.status === 402 || r.status === 401) markModelDead(model, 'модель ' + model + ' за платной стеной');
+    } catch (e) { netPenalty++; }
   }
   return null;
 }
@@ -213,14 +250,15 @@ function tripped() {
   const now = Date.now();
   return PROXIES.filter(p => trips[p.id] && trips[p.id].until && now < trips[p.id].until).map(p => p.label);
 }
-async function viaProxy(url, timeout = 12000) {
+/* канал наказываем только за сетевой сбой; «пусто» — не повод его выключать */
+async function viaProxy(url, timeout = 12000, minLen = 200) {
   for (const p of PROXIES) {
     if (!alive(p.id)) continue;
+    let t = '';
     try {
-      const t = await tget(p.make(url), { timeout: Math.min(timeout, p.cap) });
-      if (t && t.length > 200) { mark(p.id, true); lastChannel = p.label; return t; }
-      mark(p.id, false);
-    } catch (e) { mark(p.id, false); }
+      t = await tget(p.make(url), { timeout: Math.min(timeout, p.cap) });
+    } catch (e) { mark(p.id, false); continue; }
+    if (t && t.length > minLen) { mark(p.id, true); lastChannel = p.label; return t; }
   }
   return '';
 }
@@ -238,6 +276,7 @@ const TOOLS = {
     icon: '📚', name: 'wiki', args: 'запрос',
     async run(q) {
       const out = [];
+      let why = '';
       for (const lang of ['ru', 'en']) {
         try {
           const j = await jget(`https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${enc(q)}&srlimit=4&format=json&origin=*&srprop=snippet`);
@@ -249,9 +288,21 @@ const TOOLS = {
             });
           }
           if (out.length >= 3) break;
-        } catch (e) {}
+        } catch (e) { why = e.name === 'AbortError' ? 'таймаут' : e.message || 'сбой'; }
       }
-      if (!out.length) return { ok: false, text: 'Википедия не ответила' };
+      // запасной факт-канал: мгновенные ответы DuckDuckGo (CORS открыт, без ключа)
+      if (!out.length) {
+        try {
+          const j = await jget(`https://api.duckduckgo.com/?q=${enc(q)}&format=json&no_html=1&skip_disambig=1&no_redirect=1`);
+          if (j && (j.AbstractText || j.Answer)) {
+            out.push({ title: j.Heading || q, snippet: j.AbstractText || String(j.Answer), url: j.AbstractURL || 'https://duckduckgo.com/' });
+          }
+          for (const t of (j?.RelatedTopics || []).slice(0, 3)) {
+            if (t && t.Text && t.FirstURL) out.push({ title: String(t.Text).split(' - ')[0].slice(0, 70), snippet: String(t.Text).slice(0, 220), url: t.FirstURL });
+          }
+        } catch (e) { why += ' / ddg: ' + (e.message || 'сбой'); }
+      }
+      if (!out.length) return { ok: false, text: 'источников не дали ничего' + (why ? ' (' + why + ')' : '') };
       return R(out.map((x, i) => `[${i + 1}] ${x.title}: ${x.snippet}`).join('\n'),
         { items: out, sources: out.map(x => ({ title: x.title, url: x.url })) });
     },
@@ -262,7 +313,7 @@ const TOOLS = {
     icon: '📄', name: 'read', args: 'url',
     async run(url) {
       const u = /^https?:\/\//i.test(url) ? url : 'https://' + url;
-      let txt = await viaProxy(u, 14000);
+      let txt = await viaProxy(u, 14000, 150);
       if (/<[a-z!]/i.test(txt)) txt = stripHtml(txt).replace(/\s+/g, ' ');
       txt = String(txt || '').trim();
       if (txt.length < 120) return { ok: false, text: 'Страница не читается: ' + host(u) + (tripped().length ? ' (прокси: ' + tripped().join(', ') + ' — лежат)' : '') };
@@ -274,6 +325,7 @@ const TOOLS = {
   web: {
     icon: '🔍', name: 'web', args: 'запрос',
     async run(q) {
+      const deadline = Date.now() + 14000; // суммарно не больше 14 секунд
       const tries = [
         'https://html.duckduckgo.com/html/?q=' + enc(q),
         'https://www.bing.com/search?q=' + enc(q),
@@ -281,9 +333,10 @@ const TOOLS = {
       ];
       for (const target of tries) {
         let t = '';
-        if (!alive('jina')) break;
-        try { t = await viaProxy(target, 13000); } catch (e) { mark('jina', false); continue; }
-        if (!t || t.length < 140) continue;
+        const left = deadline - Date.now();
+        if (left < 2500 || !alive('jina')) break;
+        try { t = await viaProxy(target, left, 120); } catch (e) { continue; }
+        if (!t || t.length < 120) continue;
         const items = [];
         const re = /\[([^\]]{7,130})\]\((https?:\/\/[^)\s]+)\)/g;
         let m;
@@ -291,12 +344,16 @@ const TOOLS = {
           let url = m[2];
           const du = url.match(/[?&]uddg=([^&]+)/);
           if (du) { try { url = decodeURIComponent(du[1]); } catch (e) {} }
-          if (/duckduckgo|microsoft|bing\.com|jina|\.(png|jpg|jpeg|css|svg|ico|pdf)$/i.test(url)) continue;
+          const title = m[1].trim();
+          // служебные ссылки самих поисковиков и мусор
+          if (/duckduckgo|microsoft|bing\.com|jina\.ai|marginalia|google\.|yandex\.|\.(png|jpg|jpeg|css|svg|ico|pdf)$/i.test(url)) continue;
+          if (/skip|explore|log in|sign in|privacy|terms|help|about|navigation|главная|войти/i.test(title)) continue;
+          if (title.length < 12) continue;
           if (items.some(i => i.url === url)) continue;
           items.push({ title: m[1].trim(), snippet: '', url });
           if (items.length >= 5) break;
         }
-        if (items.length >= 2) {
+        if (new Set(items.map(i => host(i.url))).size >= 2 && items.length >= 2) {
           return R(items.map((x, i) => `[${i + 1}] ${x.title} — ${x.url}`).join('\n'),
             { items, sources: items.map(x => ({ title: host(x.url), url: x.url })) });
         }
@@ -309,10 +366,26 @@ const TOOLS = {
   weather: {
     icon: '🌤', name: 'weather', args: 'город',
     async run(city) {
-      let geo;
-      try { geo = await jget(`https://geocoding-api.open-meteo.com/v1/search?name=${enc(city)}&count=1&language=ru&format=json`); } catch (e) {}
-      const g = geo?.results?.[0];
-      if (!g) return { ok: false, text: 'Город не найден: ' + city };
+      // пользователь пишет в любом падеже: «погода в Москве», «в Казани»
+      const raw = String(city || '').replace(/^(в|для|про|на)\s+/i, '').trim();
+      const ALIAS = { спб: 'Санкт-Петербург', питер: 'Санкт-Петербург', мск: 'Москва', екб: 'Екатеринбург', нск: 'Новосибирск', кдн: 'Краснодар', нн: 'Нижний Новгород', уфа: 'Уфа', крм: 'Крым' };
+      const low = raw.toLowerCase();
+      const forms = Object.keys(ALIAS).some(a => low === a || low.startsWith(a + ' ')) ? [ALIAS[low.split(' ')[0]] || raw, raw] : [raw];
+      const cut = [
+        ['е', ['а', 'я', '']], ['и', ['ь', 'я', '']], ['у', ['', 'а']], ['ам', ['а']], ['ях', ['']], ['ов', ['']],
+      ];
+      for (const [end, alt] of cut) if (raw.toLowerCase().endsWith(end)) for (const a of alt) forms.push(raw.slice(0, raw.length - end.length) + a);
+      let g = null, tried = [];
+      for (const f of [...new Set(forms)].slice(0, 4)) {
+        if (!f) continue;
+        tried.push(f);
+        try {
+          const geo = await jget(`https://geocoding-api.open-meteo.com/v1/search?name=${enc(f)}&count=1&language=ru&format=json`);
+          g = geo?.results?.[0];
+          if (g) break;
+        } catch (e) {}
+      }
+      if (!g) return { ok: false, text: 'город не опознан: ' + tried.join(', ') };
       let f;
       try { f = await jget(`https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3&format=json`); } catch (e) { return { ok: false, text: 'Прогноз не пришёл' }; }
       const c = f.current || {};
@@ -368,7 +441,7 @@ const TOOLS = {
     icon: '📰', name: 'news', args: 'тема',
     async run(q) {
       const url = `https://news.google.com/rss/search?q=${enc(q + ' when:14d')}&hl=ru&gl=RU&ceid=RU:ru`;
-      let xml = await viaProxy(url, 13000);
+      let xml = await viaProxy(url, 13000, 120);
       if (xml && !xml.includes('<item')) xml = stripHtml(xml);
       if (!xml || !xml.includes('<item')) return { ok: false, text: 'Новости не пришли' };
       const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map(m => {
@@ -553,9 +626,9 @@ async function makePlan(q) {
   // модель может добавить второй угол атаки — это уже настоящий агент
   if (state.settings.deep && netPenalty < 3 && !['read', 'math', 'image', 'remember', 'build', 'weather', 'crypto'].includes(route.id) && q.length > 24) {
     const hint = await callModel('reason',
-      `Вопрос: ${q}\nУже будут вызваны инструменты: ${plan.map(p => p.tool).join(', ')}.\nЕсли нужен ещё ОДИН вызов из этого списка: wiki, news, hn, github, crypto, weather, read — верни строку "tool|аргумент". Если не нужен — верни "нет". Только одна строка.`,
-      '', { timeout: 11000 });
-    const m = (hint || '').match(/(wiki|news|hn|github|crypto|weather|read)\s*\|\s*(.+)/i);
+      `Вопрос: ${q}\nУже будут вызваны инструменты: ${plan.map(p => p.tool).join(', ')}.\nЕсли нужен ещё ОДИН вызов из этого списка: wiki, news, hn, github, crypto, weather, web, read — верни строку "tool|аргумент". Если не нужен — верни "нет". Только одна строка.`,
+      '', { timeout: 11000, min: 2 });
+    const m = (hint || '').match(/(wiki|news|hn|github|crypto|weather|web|read)\s*\|\s*(.+)/i);
     if (m && !plan.some(p => p.tool === m[1].toLowerCase())) plan.push({ tool: m[1].toLowerCase(), arg: m[2].trim().slice(0, 80) });
   }
   return { route, plan: plan.slice(0, 5) };
@@ -738,7 +811,7 @@ function aiMsgHTML(m) {
       `<div class="answer">${m.streamHtml || ''}${m.streaming ? '<span class="caret"></span>' : ''}</div>` +
       `<div class="stoprow"><button class="chip" onclick="stopAgent()">✕ остановить</button></div>`;
   }
-  const tr = traceHTML((m.trace || []).map(t => ({ icon: t.s === 'fail' ? '⚠' : '✓', name: t.n, arg: t.arg, status: t.s === 'ok' ? 'ok' : 'fail', ms: 0 })));
+  const tr = traceHTML((m.trace || []).map(t => ({ icon: t.s === 'fail' ? '⚠' : '✓', name: t.n, arg: t.arg, note: t.note, status: t.s === 'ok' ? 'ok' : 'fail', ms: 0 })));
   const hasCode = (m.raw && m.raw.indexOf('\u0060\u0060\u0060') >= 0) || !!m.codeRun;
   const run = m.runResult ? `<div class="runout"><b>${m.runResult.ok ? '▶ вывод' : '⚠ ошибка'}</b><pre>${esc(m.runResult.text)}</pre></div>` : '';
   return badgesHTML(m) + tr + (m.imageHtml || '') + m.html + run + citesHTML(m.sources) + actionsHTML(m.id, hasCode);
@@ -837,7 +910,7 @@ async function runQuestion(q, m) {
   }
 
   const sources = collectSources(ev);
-  const keepTrace = () => ({ trace: (m.traceRows || []).map(r => ({ n: r.name, s: r.status === 'fail' ? 'fail' : 'ok', arg: r.arg })) });
+  const keepTrace = () => ({ trace: (m.traceRows || []).map(r => ({ n: r.name, s: r.status === 'fail' ? 'fail' : 'ok', arg: r.arg, note: r.note, ms: r.ms })) });
   if (abort) { m.live = false; m.html = '<div class="muted">Остановлено.</div>'; m.raw = ''; repaint(m.id, true); return; }
 
   setStage(ev.length ? '🧠 сверяю данные, созываю консилиум…' : '⚠️ сеть не отдала данные — отвечаю своим движком');
@@ -854,7 +927,7 @@ async function runQuestion(q, m) {
   m.streaming = false;
 
   if (!answers.length) {
-    const raw = rawEvidence(q, ev, sources);
+    const raw = rawEvidence(q, ev, sources, m);
     if (raw) {
       Object.assign(m, raw, keepTrace(), { ms: Date.now() - t0, tools: ev.length, offline: true, badges: [], consensus: null });
       repaint(m.id, true);
@@ -879,19 +952,27 @@ async function runQuestion(q, m) {
     codeRun: built ? { code: built.code, out: built.out } : null,
     runResult: built ? { ok: built.ranOk, text: String(built.out).slice(0, 600) } : null,
     badges: answers.map(a => POOL[a.key]), consensus, ms: Date.now() - t0,
-    trace: m.traceRows.map(r => ({ n: r.name, s: r.status === 'fail' ? 'fail' : 'ok', arg: r.arg })),
+    trace: m.traceRows.map(r => ({ n: r.name, s: r.status === 'fail' ? 'fail' : 'ok', arg: r.arg, note: r.note, ms: r.ms })),
     tools: ev.length, offline: false,
   });
   repaint(m.id, true);
 }
+function whyLine(m) {
+  const bad = (m.trace || []).filter(t => t.s === 'fail');
+  const bits = [];
+  if (bad.length) bits.push('инструменты: ' + bad.map(t => t.n + (t.note ? ' (' + t.note + ')' : '')).join(', '));
+  if (lastModelError) bits.push('модели: ' + lastModelError);
+  if (!bits.length) bits.push('сеть не отдала ни данных, ни ответа модели');
+  return '<div class="why">⚠ почему без нейросетевого вывода · ' + esc(bits.join(' · ')) + '</div>';
+}
+
 /* если данные есть, а модели не ответили — показываем то, что реально добыли инструменты */
-function rawEvidence(q, ev, sources) {
+function rawEvidence(q, ev, sources, m) {
   const useful = ev.filter(e => e.tool !== 'time' && String(e.text).length > 20);
   if (!useful.length) return null;
   const blocks = useful.map(e => `<div class="rawblk"><b>${esc(e.tool)}</b><pre>${esc(String(e.text).slice(0, 900))}</pre></div>`).join('');
   const built = ev.find(e => e.code);
-  const html = `<b>Данные, которые агент достал сам:</b>${blocks}` +
-    `<div class="muted" style="margin-top:9px">Модели сейчас не ответили, поэтому вывод не собран в текст — но цифры выше настоящие, не придуманные.</div>`;
+  const html = `<b>Данные, которые агент достал сам:</b>${blocks}` + whyLine({ trace: (m && m.traceRows || []).map(r => ({ n: r.name, s: r.status, note: r.note })) });
   const text = useful.map(e => e.tool + ': ' + String(e.text).replace(/\s+/g, ' ')).join('\n').slice(0, 1200);
   return {
     live: false, html, raw: text, sources: sources || [],
@@ -902,7 +983,8 @@ function rawEvidence(q, ev, sources) {
 }
 function finishLocal(q, sources, t0) {
   const lb = localBrain(q);
-  return { live: false, html: lb.html, raw: String(lb.html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), sources: sources || [], badges: [], consensus: null, ms: Date.now() - (t0 || Date.now()), trace: [], tools: 0, offline: true };
+  const why = lastModelError || (navigator.onLine === false ? 'нет сети' : '');
+  return { live: false, why, html: lb.html + (why ? '<div class="why">⚠ ' + esc(why) + '</div>' : ''), raw: String(lb.html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), sources: sources || [], badges: [], consensus: null, ms: Date.now() - (t0 || Date.now()), trace: [], tools: 0, offline: true };
 }
 
 /* ============================================================
@@ -1298,7 +1380,7 @@ function startApp() {
   const el = $('.splash');
   if (el) { el.style.transition = '.4s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 400); }
   view = 'home'; render(); haptic(20);
-  jget('https://text.pollinations.ai/models', { timeout: 6000 }).then(v => { if (!online) { online = true; render(); } state.modelsCount = Array.isArray(v) ? v.length : 0; save(); }).catch(() => {});
+  loadCatalog().then(v => { if (v) { online = true; state.modelsCount = v.length; save(); render(); } });
 }
 function init() {
   if (booted) return;
@@ -1311,6 +1393,7 @@ function init() {
   $('#addr')?.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
   window.addEventListener('online', () => { online = true; render(); });
   window.addEventListener('offline', () => { online = false; render(); });
+  loadCatalog().then(n => { if (n) { state.modelsCount = n.length; save(); if (view === 'home') render(); } });
   if (!state.onboarded) splash(); else render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
