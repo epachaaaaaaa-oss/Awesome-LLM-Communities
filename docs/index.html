@@ -1825,7 +1825,7 @@ function vEco() {
   <div class="card">
     <div class="muted" style="margin:0 0 6px;font-size:11.5px">Один провайдер не имеет права молчать: ПУЛЬС держит 5 бесплатных ходов и перебирает их сам. У Pollinations с конца 2026 анонимный лимит жёсткий — ~1 запрос в 45 секунд и ~100 ответов в сутки на IP, поэтому агент параллельно зовёт другие ходы и бережёт слоты.</div>
     <div id="lanebox">${(state.lanes || []).length ? lanesHTML(state.lanes) : '<div class="muted">Нажми «прощупать» — агент проверит каждый ход.</div>'}</div>
-    ${state.sideNope ? '<div class="netnote" style="color:#ffcf7a">Лимиты съедены — агент берёт один ответ вместо трёх и не дёргает ходы зря.</div>' : ''}
+    ${state.sideNope ? '<div class="netnote" style="color:#ffcf7a">Лимиты съедены — агент берёт один ответ вместо трёх и не дёргает ходы зря. Обновление страницы сбрасывает штрафы.</div>' : ''}
   </div>
 
   <div class="h2">🧠 Как это устроено</div>
@@ -1843,6 +1843,12 @@ async function probeUI() {
   const b2 = $('#lanebox'); if (b2) b2.innerHTML = lanesHTML(res);
   toast('Ходы: ' + res.filter(r => r.ok).length + ' из ' + res.length + ' отвечают');
 }
+/* тикающий счётчик слотов: видно, через сколько секунд ход снова можно звать */
+setInterval(() => {
+  if (view !== 'eco') return;
+  const box = $('#lanebox'); if (!box || !state.lanes) return;
+  box.innerHTML = lanesHTML(state.lanes);
+}, 1000);
 function row(r) {
   return `<div class="pingrow ${r.ok ? (r.slow ? 'slow' : 'ok') : 'bad'}"><span>${r.icon}</span><b>${esc(r.name)}</b><div class="bar"><i style="width:${r.ok ? Math.max(10, Math.min(100, 130 - r.ms / 40)) : 100}%"></i></div><em>${r.ok ? r.ms + ' мс' : 'нет'}</em></div>`;
 }
