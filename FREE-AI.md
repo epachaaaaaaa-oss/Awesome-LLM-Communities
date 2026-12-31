@@ -200,6 +200,8 @@
 
 ## 🤖 Автоновые находки
 
+- **CelaDaniel/free-ai-resources-x — 🌟 A curated collection of free, high quality AI tools 🤖, APIs 🔗, datasets 📊, and learning resources 📚 cove…** — [открыть](https://github.com/CelaDaniel/free-ai-resources-x) · [источник](https://github.com/CelaDaniel/free-ai-resources-x), 1066 очков · 2026-12-31
+
 - **open-free-llm-api/awesome-freellm-apis — 296+ free LLM APIs & free API keys from 21 providers — synced daily, probed every 3 days, manually…** — [открыть](https://github.com/open-free-llm-api/awesome-freellm-apis) · [источник](https://github.com/open-free-llm-api/awesome-freellm-apis), 7027 очков · 2026-12-25
 
 - **strelov1/freehire — Free, open-source search engine for tech jobs from company career boards. Crawlers, API, MCP server, web app and browse…** — [открыть](https://github.com/strelov1/freehire) · [источник](https://github.com/strelov1/freehire), 4049 очков · 2026-12-19
