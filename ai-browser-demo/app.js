@@ -219,9 +219,9 @@ async function laneAsk(l, model, msgs, opt, nonce) {
     });
     if (r.status === 402 || r.status === 401) {
       if (l.get && r.status === 402) {          // дневной лимит на наш IP → пробуем через чужой IP
-        const g = await fetch('https://corsproxy.io/?url=' + enc(String(l.get(String(msgs[msgs.length - 1].content), model, nonce)).slice(0, 1900)), { signal: ctrl.signal });
-        const t = g.ok ? (await g.text()).trim() : '';
-        if (t && t.length > (opt.min || 12) && !/^<(!doctype|html)/i.test(t)) return { text: t };
+        // чужой IP иногда жив, когда наш упёрся в дневной лимит: идём через живой прокси
+        const t = await rawProxy(String(l.get(String(msgs[msgs.length - 1].content), model, nonce)).slice(0, 1900), Math.max(1500, timeout - 3000), opt.min || 12);
+        if (t) return { text: t, via: lastChannel };
       }
       // не живой слой: наказываем конкретную модель, а ход целиком — только когда они кончились
       markModelDead(l.id, model, l.label + ' · ' + model + ': ' + (r.status === 402 ? 'дневной лимит исчерпан' : 'нужен ключ') + ' (HTTP ' + r.status + ')', r.status === 402 ? 1200000 : 900000);
@@ -447,12 +447,33 @@ async function callModelStream(key, task, ctx, onDelta, timeout = 26000) {
 }
 
 /* прокси-цепочка с автоматами: дохлый канал не трогаем 5 минут */
+/* прокси-цепочка с автоматами: дохлый канал не трогаем 5 минут.
+   corsproxy.io и CodeTabs убраны из цепочки: первый с ноября 2026 требует API-ключ на любой
+   не-localhost origin (401 «A valid API key is required»), второй закрыт серединой 2026.
+   Оставлены те, что отвечают из браузера без ключа: Jina (готовый markdown, но 20 RPM на IP —
+   а мобильные сети отдают один IP на тысячи абонентов), cors.dev (raw HTML, без ключа,
+   ~600 RPM на IP), Corsfix (60 RPM), AllOrigins (часто лежит, поэтому последним). */
 const PROXIES = [
-  { id: 'jina', label: 'Jina', cap: 14000, make: u => 'https://r.jina.ai/' + u },
-  { id: 'corsproxy', label: 'corsproxy.io', cap: 6000, make: u => 'https://corsproxy.io/?url=' + enc(u) },
-  { id: 'codetabs', label: 'CodeTabs', cap: 5000, make: u => 'https://api.codetabs.com/v1/proxy?quest=' + enc(u) },
-  { id: 'allorigins', label: 'AllOrigins', cap: 5000, make: u => 'https://api.allorigins.win/raw?url=' + enc(u) },
+  { id: 'jina', label: 'Jina', cap: 14000, md: true, rate: 3, make: u => 'https://r.jina.ai/' + u },
+  { id: 'corsdev', label: 'cors.dev', cap: 11000, make: u => 'https://proxy.cors.dev/' + u },
+  { id: 'corsfix', label: 'Corsfix', cap: 9000, make: u => 'https://proxy.corsfix.com/?' + u },
+  { id: 'allorigins', label: 'AllOrigins', cap: 9000, make: u => 'https://api.allorigins.win/raw?url=' + enc(u) },
 ];
+/* прокси могут вернуть 200 с текстом своей ошибки — статус сам по себе ничего не значит */
+const DEADISH = /keyless_legacy_url|A valid API key is required|method_not_allowed|per ip rate limit|too many requests|are you a robot|attention required|access denied|authenticationrequired|запросов в минуту/i;
+function looksDead(t) {
+  const str = String(t || '');
+  return str.length < 900 && DEADISH.test(str.slice(0, 700));
+}
+/* бережём общий на IP бюджет Jina: сами прощупывания не должны съедать его у ответа */
+const spent = {};
+function budgetOk(x) {
+  if (!x.rate) return true;
+  const now = Date.now();
+  spent[x.id] = (spent[x.id] || []).filter(t => now - t < 60000);
+  return spent[x.id].length < x.rate;
+}
+function spendNow(x) { if (x.rate) (spent[x.id] = spent[x.id] || []).push(Date.now()); }
 const trips = {};
 const alive = id => !trips[id] || !trips[id].until || Date.now() > trips[id].until;
 function mark(id, ok) {
@@ -469,16 +490,35 @@ function tripped() {
 }
 /* канал наказываем только за сетевой сбой; «пусто» — не повод его выключать */
 async function viaProxy(url, timeout = 12000, minLen = 200) {
-  for (const p of PROXIES) {
-    if (!alive(p.id)) continue;
+  const until = Date.now() + timeout;
+  for (const x of PROXIES) {
+    if (!alive(x.id) || !budgetOk(x)) continue;
+    const left = until - Date.now();
+    if (left < 1500) break;
     let t = '';
     try {
-      t = await tget(p.make(url), { timeout: Math.min(timeout, p.cap) });
-    } catch (e) { mark(p.id, false); continue; }
-    if (t && t.length > minLen) { mark(p.id, true); lastChannel = p.label; return t; }
+      t = await tget(x.make(url), { timeout: Math.min(left, x.cap) });
+    } catch (e) { mark(x.id, false); continue; }
+    if (looksDead(t)) { mark(x.id, false); continue; }
+    if (t && t.length > minLen) { mark(x.id, true); spendNow(x); lastChannel = x.label; return t; }
   }
   return '';
 }
+/* только «сырые» прокси: для GET-эндпоинта хода нам нужен текст ответа, а не отрендеренная страница */
+async function rawProxy(url, timeout = 9000, minLen = 12) {
+  const until = Date.now() + timeout;
+  for (const x of PROXIES) {
+    if (x.md || !alive(x.id) || !budgetOk(x)) continue;
+    const left = until - Date.now();
+    if (left < 1200) break;
+    let t = '';
+    try { t = await tget(x.make(url), { timeout: left }); } catch (e) { continue; }
+    const str = String(t || '').trim();
+    if (str.length > minLen && !looksDead(str) && !/^<(!doctype|html)/i.test(str)) { spendNow(x); lastChannel = x.label; return str; }
+  }
+  return '';
+}
+
 const stripHtml = t => String(t).replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/[ \t]{2,}/g, ' ').replace(/\n{2,}/g, '\n').trim();
 
 /* имя предмета из вопроса: «Сравни Comet и Dia» -> ['Comet','Dia'] */
@@ -509,6 +549,127 @@ function cleanQuery(q) {
    Каждый возвращает {ok, text, items, sources}
    ============================================================ */
 const R = (text, extra = {}) => ({ ok: true, text, ...extra });
+
+/* ============================================================
+   ССЫЛКИ ИЗ СТРАНИЦ — Jina отдаёт markdown, cors.dev/AllOrigins — сырой HTML.
+   Раньше парсился только markdown, поэтому живой прокси давал пустой поиск.
+   ============================================================ */
+const JUNKURL = /duckduckgo\.|bing\.com\/|microsoft|jina\.ai|marginalia|google\.|yandex\.|apps\.apple\.com\/app\/\S*$|\.(png|jpg|jpeg|css|svg|ico|pdf|zip)$/i;
+const JUNKTXT = /skip to|explore|log in|sign in|sign up|privacy|terms of|help center|navigation|главная|войти|регистрац|промокод|coupon|discount|softonic|скачать apk/i;
+function normUrl(href, base) {
+  let u = '';
+  try { u = new URL(href, base).href; } catch (e) { return ''; }
+  const du = u.match(/[?&]uddg=([^&]+)/);           // редирект-ссылки DuckDuckGo
+  if (du) { try { u = decodeURIComponent(du[1]); } catch (e) {} }
+  return /^https?:\/\//i.test(u) ? u : '';
+}
+function mdLinks(t) {
+  const out = [];
+  const re = /\[([^\]]{7,130})\]\((https?:\/\/[^)\s]+)\)/g;
+  let m;
+  while ((m = re.exec(t))) {
+    const url = normUrl(m[2], 'https://jina.ai/'), title = m[1].trim();
+    if (!url || title.length < 12 || JUNKURL.test(url) || JUNKTXT.test(title)) continue;
+    out.push({ title: title.slice(0, 120), snippet: '', url });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+function htmlLinks(html, base) {
+  let doc;
+  try { doc = new DOMParser().parseFromString(String(html || ''), 'text/html'); } catch (e) { return []; }
+  const out = [], seen = new Set();
+  const hot = [...doc.querySelectorAll('a.result__a, a.result-link, h2 a, h3 a, a[class*="title"]')];
+  for (const a of hot.concat([...doc.querySelectorAll('a[href]')])) {
+    if (out.length >= 12) break;
+    const href = a.getAttribute('href') || '';
+    if (!href || href.charAt() === '#' || /^javascript:/i.test(href)) continue;
+    const url = normUrl(href, base);
+    if (!url || host(url) === host(base) || JUNKURL.test(url)) continue;
+    const title = (a.textContent || '').replace(/\s+/g, ' ').trim();
+    if (title.length < 14 || JUNKTXT.test(title) || seen.has(url)) continue;
+    seen.add(url);
+    let sn = '';
+    const box = a.closest ? (a.closest('li,div,article') || a.parentElement) : null;
+    if (box) {
+      const s2 = box.querySelector('[class*="snippet"],[class*="desc"],.s');
+      sn = (s2 ? s2.textContent : '').replace(/\s+/g, ' ').trim();
+    }
+    out.push({ title: title.slice(0, 120), snippet: sn.slice(0, 220), url });
+  }
+  return out;
+}
+function pickItems(items) {
+  const byHost = {};
+  return (items || []).filter(x => x && x.url)
+    .filter(x => (byHost[host(x.url)] = (byHost[host(x.url)] || 0) + 1) <= 2).slice(0, 5);
+}
+function fromItems(items, via) {
+  const text = items.map((x, i) => `[${i + 1}] ${x.title}${x.snippet ? ' — ' + x.snippet.slice(0, 170) : ''} — ${x.url}`).join('\n');
+  return R(text, { items, sources: items.map(x => ({ title: x.title.slice(0, 60), url: x.url })), via });
+}
+
+/* ============================================================
+   СПРАВОЧНИКИ — CORS открыт, ключа нет ни у кого. Это подстраховка
+   точности на случай, когда Jina в 429, а прокси лежат: ссылки настоящие.
+   ============================================================ */
+async function kbSearch(q, timeout = 6000) {
+  const words = cleanQuery(q);
+  const tech = /код|функц|скрипт|ошибк|баг|python|javascript|typescript|react|node|sql|regex|api|алгоритм|библиотек|npm|docker|linux|сервер/i.test(q);
+  const sci = /исслед|наук|теори|метод|стать|paper|медицин|биолог|физик|хим|астроном|вакцин|болезн|лечен|клинич|эколог|истор/i.test(q);
+  const media = /приложен|программ|игра|фил|мульт|сериал|актёр|режис|музык|grup|album|книг|автор|писател|подкаст/i.test(q);
+  const jobs = [];
+  if (tech) jobs.push(['Stack Overflow', async () => {
+    const j = await jget('https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&site=stackoverflow&pagesize=4&q=' + enc(words), { timeout });
+    return (j.items || []).filter(x => x.title).map(x => ({ title: x.title, snippet: (x.tags || []).slice(0, 4).join(', ') + (x.score ? ' · +' + x.score : ''), url: x.link }));
+  }]);
+  if (sci) jobs.push(['OpenAlex', async () => {
+    const j = await jget('https://api.openalex.org/works?search=' + enc(words) + '&per-page=4&select=display_name,doi,publication_year,cited_by_count', { timeout });
+    return (j.results || []).filter(x => x.display_name).map(x => ({
+      title: x.display_name, snippet: (x.publication_year || '') + (x.cited_by_count ? ' · цит. ' + x.cited_by_count : ''),
+      url: x.doi ? 'https://doi.org/' + String(x.doi).replace(/^https?:\/\/doi\.org\//, '') : 'https://openalex.org/works?search=' + enc(x.display_name),
+    }));
+  }]);
+  if (media) jobs.push(['iTunes', async () => {
+    const j = await jget('https://itunes.apple.com/search?term=' + enc(words) + '&limit=4&entity=software,app,musicTrack,movie', { timeout });
+    return (j.results || []).filter(x => x.trackName && x.trackViewUrl).map(x => ({
+      title: x.trackName, snippet: [x.artistName || x.primaryGenreName, (x.userRatingCount ? 'оценок ' + x.userRatingCount : '')].filter(Boolean).join(', '),
+      url: x.trackViewUrl,
+    }));
+  }]);
+  if (media || !tech) jobs.push(['Open Library', async () => {
+    const j = await jget('https://openlibrary.org/search.json?q=' + enc(words) + '&limit=4&fields=title,author_name,key,first_publish_year', { timeout });
+    return (j.docs || []).filter(x => x.title && x.key).map(x => ({
+      title: x.title, snippet: ((x.author_name || [])[0] || '') + (x.first_publish_year ? ' · ' + x.first_publish_year : ''),
+      url: 'https://openlibrary.org' + x.key,
+    }));
+  }]);
+  const res = await Promise.all(jobs.map(async ([label, fn]) => {
+    try { return [label, (await fn()) || []]; } catch (e) { return [label, []]; }
+  }));
+  const items = [];
+  for (const [label, list] of res) {
+    for (const x of list.slice(0, 3)) {
+      if (x.url && !items.some(i => i.url === x.url)) items.push(Object.assign({ from: label }, x));
+    }
+  }
+  const picked = pickItems(items);
+  if (picked.length < 1) return { ok: false, text: 'справочники молчат' };
+  return fromItems(picked, picked.map(x => x.from).filter((v, i, a) => a.indexOf(v) === i).join(' + '));
+}
+/* второй рендерер страниц: Firecrawl без ключа умеет POST, если GET-цепочка пуста */
+async function tryFirecrawl(u, timeout = 9000) {
+  try {
+    const r = await req('https://api.firecrawl.dev/v2/scrape', {
+      method: 'POST', timeout, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: u, formats: ['markdown'] }),
+    });
+    if (!r.ok) return '';
+    const j = await r.json();
+    const t = (j && j.data && (j.data.markdown || j.data.html)) || '';
+    return looksDead(t) ? '' : String(t);
+  } catch (e) { return ''; }
+}
 
 const TOOLS = {
   /* --- поиск по Википедии: лучший бесплатный источник фактов --- */
@@ -554,12 +715,13 @@ const TOOLS = {
     },
   },
 
-  /* --- чтение любого URL: r.jina.ai делает из страницы текст --- */
+    /* --- чтение любого URL: markdown от Jina или сырой HTML через cors.dev, текст вытаскиваем сами --- */
   read: {
     icon: '📄', name: 'read', args: 'url',
     async run(url) {
       const u = /^https?:\/\//i.test(url) ? url : 'https://' + url;
-      let txt = await viaProxy(u, 14000, 150);
+      let txt = await viaProxy(u, 15000, 150);
+      if (!txt) txt = await tryFirecrawl(u);
       if (/<[a-z!]/i.test(txt)) txt = stripHtml(txt).replace(/\s+/g, ' ');
       txt = String(txt || '').trim();
       if (txt.length < 120) return { ok: false, text: 'Страница не читается: ' + host(u) + (tripped().length ? ' (прокси: ' + tripped().join(', ') + ' — лежат)' : '') };
@@ -567,49 +729,50 @@ const TOOLS = {
     },
   },
 
-  /* --- обычный веб-поиск: DDG/Bing через reader, отдаёт реальные ссылки --- */
+  /* --- веб-поиск: любой живой канал, а не только Jina; отдаёт реальные ссылки --- */
   web: {
     icon: '🔍', name: 'web', args: 'запрос',
     async run(q) {
-      const deadline = Date.now() + 14000; // суммарно не больше 14 секунд
+      const deadline = Date.now() + 14000;      // суммарно не больше 14 секунд
       const words = cleanQuery(q);
-      const tries = [
-        'https://html.duckduckgo.com/html/?q=' + enc(words),
-        'https://www.bing.com/search?q=' + enc(q),
-        'https://search.marginalia.nu/search?query=' + enc(q),
+      const engines = [
+        { label: 'DDG', url: 'https://html.duckduckgo.com/html/?q=' + enc(words) },
+        { label: 'DDG-lite', url: 'https://lite.duckduckgo.com/lite/?q=' + enc(words) },
+        { label: 'Mojeek', url: 'https://www.mojeek.com/search?q=' + enc(words) },
+        { label: 'Marginalia', url: 'https://search.marginalia.nu/search?query=' + enc(q) },
       ];
-      for (const target of tries) {
-        let t = '';
-        const left = deadline - Date.now();
-        if (left < 2500 || !alive('jina')) break;
-        try { t = await viaProxy(target, left, 120); } catch (e) { continue; }
-        if (!t || t.length < 120) continue;
-        const items = [];
-        const re = /\[([^\]]{7,130})\]\((https?:\/\/[^)\s]+)\)/g;
-        let m;
-        while ((m = re.exec(t))) {
-          let url = m[2];
-          const du = url.match(/[?&]uddg=([^&]+)/);
-          if (du) { try { url = decodeURIComponent(du[1]); } catch (e) {} }
-          const title = m[1].trim();
-          // служебные ссылки самих поисковиков и мусор
-          if (/duckduckgo|microsoft|bing\.com|jina\.ai|marginalia|google\.|yandex\.|\.(png|jpg|jpeg|css|svg|ico|pdf)$/i.test(url)) continue;
-          if (/skip|explore|log in|sign in|privacy|terms|help|about|navigation|главная|войти/i.test(title)) continue;
-          if (/discount|coupon|промокод|скидк|apk-download|softonic|crossxin|appsomni|canarymail|studentappcentre/i.test(title + url)) continue;
-          if (title.length < 12) continue;
-          if (items.some(i => i.url === url)) continue;
-          items.push({ title: m[1].trim(), snippet: '', url });
-          if (items.length >= 5) break;
-        }
-        if (new Set(items.map(i => host(i.url))).size >= 2 && items.length >= 2) {
-          const byHost = {};
-          const picked = items.filter(x => (byHost[host(x.url)] = (byHost[host(x.url)] || 0) + 1) <= 2).slice(0, 5);
-          return R(picked.map((x, i) => `[${i + 1}] ${x.title} — ${x.url}`).join('\n'),
-            { items: picked, sources: picked.map(x => ({ title: x.title.slice(0, 60), url: x.url })) });
+      let best = null, tried = 0;
+      for (const en of engines) {
+        if (tried >= 7 || Date.now() > deadline - 2500) break;
+        for (const x of PROXIES) {
+          if (tried >= 7 || Date.now() > deadline - 2500) break;
+          if (!alive(x.id) || !budgetOk(x)) continue;
+          const left = Math.min(deadline - Date.now(), x.cap);
+          if (left < 2200) continue;
+          tried++;
+          let t = '';
+          try { t = await tget(x.make(en.url), { timeout: left }); }
+          catch (e) { mark(x.id, false); continue; }
+          if (!t) continue;
+          if (looksDead(t)) { mark(x.id, false); continue; }
+          mark(x.id, true); spendNow(x);
+          const items = pickItems(/<[a-z!]/i.test(t) ? htmlLinks(t, en.url) : mdLinks(t));
+          const uniq = new Set(items.map(i => host(i.url))).size;
+          if (items.length >= 2 && uniq >= 2) return fromItems(items, x.label + ' · ' + en.label);
+          if (!best || items.length > best.items.length) best = { items, via: x.label + ' · ' + en.label };
         }
       }
-      return { ok: false, text: 'веб-поиск не отдал результатов' };
+      if (best && best.items.length >= 2) return fromItems(best.items, best.via);
+      const kb = await kbSearch(q, Math.max(2500, Math.min(6000, deadline - Date.now())));
+      if (kb.ok) return kb;
+      return best && best.items.length ? fromItems(best.items, best.via) : { ok: false, text: 'веб-поиск не отдал результатов' };
     },
+  },
+
+  /* --- справочники без ключей: то, что остаётся живым при мёртвых прокси --- */
+  kb: {
+    icon: '📖', name: 'kb', args: 'запрос',
+    async run(q) { return kbSearch(q, 7000); },
   },
 
   /* --- погода: open-meteo, бесплатно, без ключа, живые данные --- */
@@ -851,7 +1014,7 @@ const ROUTES = [
   { id: 'hn', test: q => /hacker news|что обсужда|комментатор|реддит|reddit/i.test(q) || W('hn').test(q), steps: [{ tool: 'hn' }, { tool: 'wiki', arg: q => q.replace(/.*(что обсуждают|hacker news|hn|про|о том)/i, '').slice(0, 50) || 'artificial intelligence' }], keys: ['reason', 'researcher'], label: 'что говорит инженерное сообщество' },
   { id: 'github', test: q => /github|гитхаб|репозитори|библиотек|пакет|звёзд|исходник|open source|фреймворк|скачать/i.test(q) || W('npm').test(q), steps: [{ tool: 'github', arg: q => q.replace(/.*(найди|топ|лучши\w+|каки\w+|покажи)/i, '').replace(/\bна (github|гитхаб)\b/gi, '').replace(/(топ |лучши\w+ )/i, '').replace(/\bдля\b/g, ' ').replace(/\b(библиотек|библиотеки|пакет\w*|инструмент\w*)\b/gi, '$1').trim() || q }], keys: ['coder', 'reason'], label: 'ищу реальные репозитории' },
   { id: 'build', test: q => /запусти|выполни|исполни|проверь код|протестиру|покажи вывод/i.test(q), steps: [{ tool: 'build' }], keys: ['coder', 'reason'], label: 'пишу код и исполняю его' },
-  { id: 'code', test: q => (/функц|скрипт|javascript|typescript|python|sql|regex|алгоритм|баг|ошибк|класс/i.test(q) || W('код', 'api', 'метод').test(q)) && !/объясни|как работает|что такое|простыми словами|почему|почему/i.test(q), steps: [{ tool: 'github', arg: q => q.slice(0, 60) }], keys: ['coder', 'reason'], label: 'код + существующие решения' },
+  { id: 'code', test: q => (/функц|скрипт|javascript|typescript|python|sql|regex|алгоритм|баг|ошибк|класс/i.test(q) || W('код', 'api', 'метод').test(q)) && !/объясни|как работает|что такое|простыми словами|почему|почему/i.test(q), steps: [{ tool: 'github', arg: q => q.slice(0, 60) }, { tool: 'kb', arg: q => q.slice(0, 70), label: 'справочники' }], keys: ['coder', 'reason'], label: 'код + существующие решения' },
   { id: 'compare', test: q => /сравн|что лучше|рейтинг|выбрать|дешевле|чем отличается/i.test(q) || W('vs', 'топ', 'или').test(q), steps: [{ tool: 'wiki', arg: q => entsArg(q) }, { tool: 'web', arg: q => entWords(q) }], keys: ['reason', 'researcher'], label: 'сравниваю по источникам' },
   { id: 'math', test: q => /\d\s*[-+*/]\s*\d|посчитай|сколько будет|процент|\d+\s*%|\d+\s*(usd|\$|€|₽)/i.test(q), steps: [{ tool: 'calc' }], keys: ['reason'], label: 'считаю точно' },
   { id: 'research', test: q => /как работает|почему|зачем|объясни|что такое|кто такой|история|наука|технолог|из чего|чем отличается/i.test(q), steps: [{ tool: 'wiki' }, { tool: 'web', arg: q => entWords(q) }], keys: ['reason', 'researcher'], label: 'факты из источников' },
@@ -882,7 +1045,7 @@ async function makePlan(q) {
     const hint = await callModel('reason',
       `Вопрос: ${q}\nУже будут вызваны инструменты: ${plan.map(p => p.tool).join(', ')}.\nЕсли нужен ещё ОДИН вызов из этого списка: wiki, news, hn, github, crypto, weather, web, read — верни строку "tool|аргумент". Если не нужен — верни "нет". Только одна строка.`,
       '', { timeout: 11000, deadline: 11000, min: 2, nowait: true });
-    const m = (hint || '').match(/(wiki|news|hn|github|crypto|weather|web|read)\s*\|\s*(.+)/i);
+    const m = (hint || '').match(/(wiki|news|hn|github|crypto|weather|web|read|kb)\s*\|\s*(.+)/i);
     if (m && !plan.some(p => p.tool === m[1].toLowerCase())) plan.push({ tool: m[1].toLowerCase(), arg: m[2].trim().slice(0, 80) });
   }
   return { route, plan: plan.slice(0, 5) };
@@ -1508,7 +1671,7 @@ setInterval(() => {
   box.innerHTML = lanesHTML(state.lanes);
 }, 1000);
 function row(r) {
-  return `<div class="pingrow ${r.ok ? (r.slow ? 'slow' : 'ok') : 'bad'}"><span>${r.icon}</span><b>${esc(r.name)}</b><div class="bar"><i style="width:${r.ok ? Math.max(10, Math.min(100, 130 - r.ms / 40)) : 100}%"></i></div><em>${r.ok ? r.ms + ' мс' : 'нет'}</em></div>`;
+  return `<div class="pingrow ${r.ok ? (r.slow ? 'slow' : 'ok') : 'bad'}"><span>${r.icon}</span><b>${esc(r.name)}</b><div class="bar"><i style="width:${r.ok ? Math.max(10, Math.min(100, 130 - r.ms / 40)) : 100}%"></i></div><em>${r.ok ? r.ms + ' мс' : (r.why || 'нет')}</em></div>`;
 }
 function netHTML(rows) {
   const main = rows.filter(r => !r.backup), back = rows.filter(r => r.backup);
@@ -1566,24 +1729,26 @@ function lanesHTML(rows) {
 async function checkNet() {
   if (view !== 'eco') { view = 'eco'; render(); }
   const box = $('#netbox'); if (!box) return;
-  box.innerHTML = '<div class="muted">Прощупываю 8 рабочих + 3 запасных канала…</div>';
+  box.innerHTML = '<div class="muted">Прощупываю каналы…</div>';
   const list = [
-    { name: 'Wikipedia', icon: '📚', fast: 1200, fn: () => jget('https://ru.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*', { timeout: 9000 }) },
-    { name: 'Pollinations AI', icon: '🧠', fast: 1500, fn: () => jget('https://text.pollinations.ai/models', { timeout: 9000 }) },
-    { name: 'Open-Meteo', icon: '🌤', fast: 1200, fn: () => jget('https://api.open-meteo.com/v1/forecast?latitude=55&longitude=37&current=temperature_2m', { timeout: 9000 }) },
-    { name: 'CoinGecko', icon: '💱', fast: 1500, fn: () => jget('https://api.coingecko.com/api/v3/search?query=bitcoin', { timeout: 9000 }) },
-    { name: 'GitHub API', icon: '🐙', fast: 1500, fn: () => jget('https://api.github.com/rate_limit', { timeout: 9000 }) },
-    { name: 'Hacker News', icon: '🗣', fast: 2000, fn: () => jget('https://hn.algolia.com/api/v1/search?query=ai&hitsPerPage=1', { timeout: 9000 }) },
+    { name: 'Wikipedia', icon: '📚', fast: 1200, fn: () => jget('https://ru.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*', { timeout: 9000 }).then(() => 'ответ') },
+    { name: 'Pollinations AI', icon: '🧠', fast: 1500, fn: () => jget('https://text.pollinations.ai/models', { timeout: 9000 }).then(() => 'ответ') },
+    { name: 'Open-Meteo', icon: '🌤', fast: 1200, fn: () => jget('https://api.open-meteo.com/v1/forecast?latitude=55&longitude=37&current=temperature_2m', { timeout: 9000 }).then(() => 'ответ') },
+    { name: 'CoinGecko', icon: '💱', fast: 1500, fn: () => jget('https://api.coingecko.com/api/v3/search?query=bitcoin', { timeout: 9000 }).then(() => 'ответ') },
+    { name: 'GitHub API', icon: '🐙', fast: 1500, fn: () => jget('https://api.github.com/rate_limit', { timeout: 9000 }).then(() => 'ответ') },
+    { name: 'Hacker News', icon: '🗣', fast: 2000, fn: () => jget('https://hn.algolia.com/api/v1/search?query=ai&hitsPerPage=1', { timeout: 9000 }).then(() => 'ответ') },
+    { name: 'Stack Overflow API', icon: '💬', fast: 2000, fn: () => jget('https://api.stackexchange.com/2.3/questions?site=stackoverflow&pagesize=1&order=desc&sort=activity', { timeout: 9000 }).then(() => 'ответ') },
+    { name: 'Веб-поиск (цепочка)', icon: '🔍', fast: 5000, fn: () => viaProxy('https://html.duckduckgo.com/html/?q=ai+browser', 15000, 200) },
     { name: 'Jina Reader', icon: '📄', fast: 2500, fn: () => tget('https://r.jina.ai/https://example.com', { timeout: 12000 }) },
-    { name: 'Веб-поиск (DDG)', icon: '🔍', fast: 4500, fn: () => tget('https://r.jina.ai/https://html.duckduckgo.com/html/?q=ai+browser', { timeout: 14000 }) },
-    { name: 'corsproxy.io', icon: '🔀', backup: true, fast: 2500, fn: () => tget('https://corsproxy.io/?url=' + enc('https://example.com'), { timeout: 9000 }) },
-    { name: 'CodeTabs прокси', icon: '🔀', backup: true, fast: 2500, fn: () => tget('https://api.codetabs.com/v1/proxy?quest=https://example.com', { timeout: 9000 }) },
-    { name: 'AllOrigins прокси', icon: '🔁', backup: true, fast: 2500, fn: () => tget('https://api.allorigins.win/raw?url=' + enc('https://example.com'), { timeout: 9000 }) },
+    { name: 'cors.dev прокси', icon: '🔀', fast: 2500, fn: () => tget('https://proxy.cors.dev/https://example.com', { timeout: 9000 }) },
+    { name: 'Corsfix прокси', icon: '🔀', backup: true, fast: 2500, fn: () => tget('https://proxy.corsfix.com/?https://example.com', { timeout: 8000 }) },
+    { name: 'AllOrigins прокси', icon: '🔁', backup: true, fast: 2500, fn: () => tget('https://api.allorigins.win/raw?url=' + enc('https://example.com'), { timeout: 8000 }) },
+    { name: 'OpenAlex (наука)', icon: '🎓', backup: true, fast: 2500, fn: () => jget('https://api.openalex.org/works?per-page=1&search=ai', { timeout: 8000 }).then(() => 'ответ') },
   ];
   const res = await Promise.all(list.map(async x => {
     const t0 = Date.now();
-    try { const v = await x.fn(); const ms = Date.now() - t0; return { name: x.name, icon: x.icon, backup: !!x.backup, ok: !!(v && String(v).length > 3), ms, slow: ms > (x.fast || 2000) }; }
-    catch (e) { return { name: x.name, icon: x.icon, backup: !!x.backup, ok: false, ms: Date.now() - t0, slow: false }; }
+    try { const v = await x.fn(); const ms = Date.now() - t0; return { name: x.name, icon: x.icon, backup: !!x.backup, ok: !!(v && String(v).length > 3), ms, why: '', slow: ms > (x.fast || 2000) }; }
+    catch (e) { return { name: x.name, icon: x.icon, backup: !!x.backup, ok: false, ms: Date.now() - t0, why: String((e && e.message) || '').slice(0, 16), slow: false }; }
   }));
   state.net = res; save();
   const nb = $('#netbox'); if (nb) nb.innerHTML = netHTML(res);
