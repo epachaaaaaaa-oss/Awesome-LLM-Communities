@@ -11,6 +11,11 @@ const LS = 'puls.v5';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/* русское согласование: pl(2, ['ответ','ответа','ответов']) → 'ответа' */
+function pl(n, forms) {
+  const a = Math.abs(Math.round(n || 0)) % 100, b = a % 10;
+  return a > 10 && a < 20 ? forms[2] : b === 1 ? forms[0] : b > 1 && b < 5 ? forms[1] : forms[2];
+}
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return String(u || ''); } };
 const num = (n, d = 0) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: d });
 
@@ -393,7 +398,7 @@ async function loadTurbo() {
     const j = r.ok ? await r.json() : null;
     const free = ((j && j.data) || []).map(m => m.id).filter(x => x && x.endsWith(':free'));
     state.turboModels = free.slice(0, 3); save();
-    toast('Подключено free-топ: ' + state.turboModels.length + ' моделей'); render();
+    toast('Подключено free-топ: ' + state.turboModels.length + ' ' + pl(state.turboModels.length, ['модель', 'модели', 'моделей'])); render();
   } catch (e) { toast('Каталог не пришёл: ' + (e.message || 'сеть')); }
 }
 
@@ -1335,9 +1340,9 @@ function vHome() {
   </div>
 
   <div class="stats">
-    <div class="stat"><b>${state.stats.asks}</b><span>вопросов</span></div>
-    <div class="stat"><b>${state.stats.tools}</b><span>вызовов API</span></div>
-    <div class="stat"><b>${state.stats.models}</b><span>ответов моделей</span></div>
+    <div class="stat"><b>${state.stats.asks}</b><span>${pl(state.stats.asks, ['вопрос', 'вопроса', 'вопросов'])}</span></div>
+    <div class="stat"><b>${state.stats.tools}</b><span>${pl(state.stats.tools, ['вызов API', 'вызова API', 'вызовов API'])}</span></div>
+    <div class="stat"><b>${state.stats.models}</b><span>${pl(state.stats.models, ['ответ моделей', 'ответа моделей', 'ответов моделей'])}</span></div>
   </div>
 
   <div class="h2">⚡️ Живые проверки <small>данные приходят из сети</small></div>
@@ -1362,7 +1367,7 @@ function vHome() {
   </div>
 
   ${state.thread.length ? `<div class="h2">Продолжить <small onclick="go('chat')">весь чат</small></div>
-  ${state.thread.filter(m => m.role === 'ai').slice(-2).reverse().map(m => `<div class="agent-card" onclick="go('chat')"><div class="ic">✦</div><div><b>${esc((m.raw || 'ответ').slice(0, 54))}…</b><p>${m.tools || 0} инструментов · ${(m.ms || 0) / 1000 | 0} с · ${(m.sources || []).length} источников</p></div></div>`).join('')}` : ''}
+  ${state.thread.filter(m => m.role === 'ai').slice(-2).reverse().map(m => `<div class="agent-card" onclick="go('chat')"><div class="ic">✦</div><div><b>${esc((m.raw || 'ответ').slice(0, 54))}…</b><p>${m.tools || 0} ${pl(m.tools || 0, ['инструмент', 'инструмента', 'инструментов'])} · ${(m.ms || 0) / 1000 | 0} с · ${(m.sources || []).length} ${pl((m.sources || []).length, ['источник', 'источника', 'источников'])}</p></div></div>`).join('')}` : ''}
 
   <p class="muted" style="text-align:center;padding:16px 20px 0">Без ключей и без выбора модели.<br>На экране «Я» можно включить turbo-мозг — тогда ответит топ-модель.</p>`;
 }
@@ -1511,8 +1516,8 @@ function netHTML(rows) {
   const backGood = back.filter(r => r.ok).length;
   const cls = good === main.length ? 'ok' : good >= main.length - 2 ? 'mid' : 'bad';
   const head = good === main.length
-    ? `✅ Все ${good} рабочих каналов живы`
-    : `${good} из ${main.length} рабочих каналов отвечают`;
+    ? (good === 1 ? '✅ Единственный рабочий канал жив' : `✅ Все ${good} рабочих каналов живы`)
+    : `${good} из ${main.length} рабочих каналов ${good === 1 ? 'отвечает' : 'отвечают'}`;
   const miss = main.filter(r => !r.ok).map(r => r.name).join(', ');
   const slow = main.filter(r => r.slow).map(r => r.name).join(', ');
   return `<div class="netsum ${cls}">${head}</div>` +
@@ -1521,7 +1526,7 @@ function netHTML(rows) {
     main.map(row).join('') +
     `<div class="netcap">запасные каналы чтения — нужны, только если Jina ляжет</div>` +
     back.map(row).join('') +
-    `<div class="netnote">${backGood ? backGood + ' из ' + back.length + ' жив' : 'оба лежат — на качество ответов не влияет'}</div>`;
+    `<div class="netnote">${backGood ? backGood + ' из ' + back.length + ' ' + (backGood === 1 ? 'жив' : 'живы') : 'оба лежат — на качество ответов не влияет'}</div>`;
 }
 /* чем модель отвечает — дешёвая проверка без жратвы дневного лимита */
 async function probeLanes() {
@@ -1584,7 +1589,7 @@ async function checkNet() {
   const nb = $('#netbox'); if (nb) nb.innerHTML = netHTML(res);
   probeLanes().then(rows => { const b = $('#lanebox'); if (b) b.innerHTML = lanesHTML(rows); });
   const good = res.filter(r => r.ok).length;
-  toast(good + ' из ' + res.length + ' источников отвечают');
+  toast(good + ' из ' + res.length + ' ' + pl(res.length, ['источника', 'источников', 'источников']) + ' ' + (good === 1 ? 'отвечает' : 'отвечают'));
 }
 
 /* ============================================================
@@ -1611,9 +1616,9 @@ function vMe() {
     <div class="brainstat ${st.key && state.keyInfo && state.keyInfo.ok ? 'ok' : ''}">
       <div><b>${st.key && state.keyInfo && state.keyInfo.ok ? '⚡ топ-модели + бесплатная страховка'
         : (st.key && state.keyFail) ? '🪶 ключ отказал — работают бесплатные ходы'
-        : '🪶 ' + LANES.length + ' бесплатных ходов'}</b>
+        : '🪶 ' + LANES.length + ' ' + pl(LANES.length, ['бесплатный ход', 'бесплатных хода', 'бесплатных ходов'])}</b>
       <span>${st.key && state.keyInfo && state.keyInfo.ok ? 'если ключ подведёт — агент сам уйдёт в бесплатные ходы, ответ не пропадёт' : 'агент перебирает их гонкой, ключ не нужен вообще'}</span></div>
-      <div class="cnt"><b>${todayUsage().total}</b><span>ответов моделей сегодня</span></div>
+      <div class="cnt"><b>${todayUsage().total}</b><span>${pl(todayUsage().total, ['ответ моделей', 'ответа моделей', 'ответов моделей'])} сегодня</span></div>
     </div>
     <input class="field" id="keyInput" style="margin-top:11px" type="password" inputmode="text" placeholder="sk-or-v1-… — вставь ключ, если хочешь максимум" value="${esc(st.key)}">
     <div class="row" style="margin-top:9px">
@@ -1643,10 +1648,10 @@ function vMe() {
 
   <div class="h2">Статистика</div>
   <div class="stats">
-    <div class="stat"><b>${state.stats.asks}</b><span>вопросов</span></div>
-    <div class="stat"><b>${state.stats.tools}</b><span>API-вызовов</span></div>
-    <div class="stat"><b>${state.stats.evidence}</b><span>порций данных</span></div>
-    <div class="stat"><b>${state.stats.models}</b><span>ответов ИИ</span></div>
+    <div class="stat"><b>${state.stats.asks}</b><span>${pl(state.stats.asks, ['вопрос', 'вопроса', 'вопросов'])}</span></div>
+    <div class="stat"><b>${state.stats.tools}</b><span>${pl(state.stats.tools, ['API-вызов', 'API-вызова', 'API-вызовов'])}</span></div>
+    <div class="stat"><b>${state.stats.evidence}</b><span>${pl(state.stats.evidence, ['порция данных', 'порции данных', 'порций данных'])}</span></div>
+    <div class="stat"><b>${state.stats.models}</b><span>${pl(state.stats.models, ['ответ ИИ', 'ответа ИИ', 'ответов ИИ'])}</span></div>
   </div>
 
   <div class="row" style="margin-top:14px">
